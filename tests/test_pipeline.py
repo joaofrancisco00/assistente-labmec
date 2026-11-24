@@ -1454,6 +1454,114 @@ class TestIntencoesNovasEPodaExemplos(unittest.TestCase):
         self.assertTrue(any(d.metadata.get("tipo") == "doc_fluxo" for d in w_docs))
         self.assertEqual(len(e_docs), 1)
 
+    def test_dedup_header_com_card_e_teto_de_uma_receita_forte(self):
+        from langchain_core.documents import Document
+
+        header_cmesh = Document(
+            page_content="class TPZCompMesh {};",
+            metadata={"classe": "TPZCompMesh", "source": "Mesh/pzcmesh.h"},
+        )
+        header_outro = Document(
+            page_content="class TPZLinearAnalysis {};",
+            metadata={"classe": "TPZLinearAnalysis", "source": "Analysis/TPZLinearAnalysis.h"},
+        )
+        card_cmesh = Document(
+            page_content="# TPZCompMesh — API card",
+            metadata={"tipo": "doc_card", "classes_usadas": "TPZCompMesh",
+                      "source": "wiki_neopz/wiki/classes/TPZCompMesh.md"},
+        )
+        card_falso_positivo = Document(
+            page_content="# TPZCompMeshTools — API card",
+            metadata={"tipo": "doc_card", "classes_usadas": "TPZCompMesh, TPZCompMeshTools",
+                      "source": "wiki_neopz/wiki/classes/TPZCompMeshTools.md"},
+        )
+        receita1 = Document(
+            page_content="# Elasticity 2D recipe",
+            metadata={"tipo": "doc_fluxo", "classes_usadas": "TPZElasticity2D",
+                      "source": "wiki/flows/elasticity2d.md"},
+        )
+        receita2 = Document(
+            page_content="# Poisson 2D recipe",
+            metadata={"tipo": "doc_fluxo", "classes_usadas": "TPZMatPoisson",
+                      "source": "wiki/flows/poisson2d.md"},
+        )
+        conceito = Document(
+            page_content="# Material catalog",
+            metadata={"tipo": "doc_conceito", "classes_usadas": "TPZElasticity2D",
+                      "source": "wiki/concepts/catalog.md"},
+        )
+        exemplos = [
+            Document(page_content=f"ex {i}", metadata={"tipo": "exemplo", "source": f"ex{i}.cpp"})
+            for i in range(3)
+        ]
+
+        headers_db = MockDB(docs_sim=[header_cmesh], docs_mmr=[header_cmesh, header_outro])
+        examples_db = MockDB(docs_mmr=exemplos)
+        wiki_db = MockDB(
+            docs_sim=[card_falso_positivo, card_cmesh],
+            docs_mmr=[receita1, receita2, conceito],
+        )
+
+        # Scores: headers=[4.0, 3.0], exemplos=[2.0, 1.5, 1.2], wiki=[5.4, 3.3, 1.0]
+        class _RerankerSeq:
+            def __init__(self):
+                self.chamadas = 0
+
+            def predict(self, pairs):
+                self.chamadas += 1
+                if self.chamadas == 1:
+                    return [4.0, 3.0][:len(pairs)]
+                if self.chamadas == 2:
+                    return [2.0, 1.5, 1.2][:len(pairs)]
+                return [5.4, 3.3, 1.0][:len(pairs)]
+
+        with patch("pipeline.retrieval._get_reranker", return_value=_RerankerSeq()), \
+             redirect_stdout(io.StringIO()):
+            h_docs, e_docs, w_docs, _ = pipeline._recuperar_contexto(
+                "Use TPZCompMesh to solve 2D elasticity",
+                headers_db, examples_db, wiki_db, explicativa=False,
+            )
+
+        # Card de TPZCompMesh entrou, falso positivo TPZCompMeshTools foi descartado
+        cards = [d for d in w_docs if d.metadata.get("tipo") == "doc_card"]
+        self.assertEqual([Path(d.metadata["source"]).stem for d in cards], ["TPZCompMesh"])
+        # Header duplicado de TPZCompMesh foi removido de h_docs, mantendo o outro header
+        self.assertEqual([d.metadata.get("classe") for d in h_docs], ["TPZLinearAnalysis"])
+        # Apenas a receita mais forte (elasticity2d, 5.4 vs 3.3) ficou em w_docs
+        receitas = [d for d in w_docs if d.metadata.get("tipo") == "doc_fluxo"]
+        self.assertEqual([d.metadata["source"] for d in receitas], ["wiki/flows/elasticity2d.md"])
+        # Exemplos podados para 1 quando há receita forte
+        self.assertEqual(len(e_docs), 1)
+
+    def test_mantem_segunda_receita_quando_ha_empate_tecnico(self):
+        from langchain_core.documents import Document
+
+        receita1 = Document(
+            page_content="# Manual geomesh recipe",
+            metadata={"tipo": "doc_fluxo", "classes_usadas": "TPZGeoMesh",
+                      "source": "wiki/flows/manual.md"},
+        )
+        receita2 = Document(
+            page_content="# Poisson 2D recipe",
+            metadata={"tipo": "doc_fluxo", "classes_usadas": "TPZMatPoisson",
+                      "source": "wiki/flows/poisson2d.md"},
+        )
+        conceito = Document(
+            page_content="# Concept",
+            metadata={"tipo": "doc_conceito", "classes_usadas": "",
+                      "source": "wiki/concepts/c.md"},
+        )
+        wiki_db = MockDB(docs_mmr=[receita1, receita2, conceito])
+        with patch("pipeline.retrieval._get_reranker",
+                   return_value=_RerankerFalso([4.96, 4.72, 1.0])), \
+             redirect_stdout(io.StringIO()):
+            _, _, w_docs, _ = pipeline._recuperar_contexto(
+                "Create a 2D mesh and solve Poisson",
+                MockDB(), MockDB(), wiki_db, explicativa=False,
+            )
+        receitas = {d.metadata["source"] for d in w_docs if d.metadata.get("tipo") == "doc_fluxo"}
+        self.assertEqual(receitas, {"wiki/flows/manual.md", "wiki/flows/poisson2d.md"})
+
 
 if __name__ == "__main__":
     unittest.main()

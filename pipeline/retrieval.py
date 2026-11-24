@@ -12,6 +12,7 @@ from .config import (
     RERANK_MIN_HEADERS,
     RERANK_MIN_EXAMPLES,
     RERANK_MIN_WIKI,
+    RERANK_STRONG_RECIPE,
 )
 from .cpp_parser import find_tpz_classes_in_code
 
@@ -152,21 +153,31 @@ def _buscar_declaracoes_por_nome(headers_db, nomes: set, limite: int) -> list:
         docs.extend(next(([d] for d in hits if declaracao.search(d.page_content)), []))
     return docs
 
+def _card_e_da_classe(doc, classe: str) -> bool:
+    """Confere se um `doc_card` documenta a própria `classe` (pelo nome do
+    arquivo `<Classe>.md`), e não apenas outra classe que a cita em um
+    parâmetro de método (ex.: `TPZCompMeshTools.md` citando `TPZCompMesh*`)."""
+    source = doc.metadata.get("source", "") or ""
+    if source:
+        return Path(source).stem == classe
+    usadas = {c.strip() for c in (doc.metadata.get("classes_usadas", "") or "").split(",") if c.strip()}
+    return classe in usadas
+
+
 def _buscar_cards(wiki_db, classes_citadas: set, limite: int = K_WIKI) -> list:
     """Cards de API (tipo 'doc_card') garantidos quando a pergunta cita a
     classe pelo nome — o equivalente wiki dos `garantidos` dos headers. O hit
-    só é aceito se a classe constar em `classes_usadas` do card, filtrando
-    falso positivo da busca por similaridade. Não contam no K_WIKI."""
+    só é aceito se o próprio card for da classe pedida, filtrando falsos
+    positivos da busca por similaridade. Não contam no K_WIKI."""
     docs = []
     for classe in sorted(classes_citadas)[:limite]:
         try:
-            hits = wiki_db.similarity_search(classe, k=2, filter={"tipo": "doc_card"})
+            hits = wiki_db.similarity_search(classe, k=5, filter={"tipo": "doc_card"})
         except Exception:
             hits = []
-        docs.extend(d for d in hits
-                    if classe in {c.strip() for c in
-                                  (d.metadata.get("classes_usadas", "") or "").split(",")
-                                  if c.strip()})
+        match = next((d for d in hits if _card_e_da_classe(d, classe)), None)
+        if match is not None:
+            docs.append(match)
     return docs
 
 def _classes_por_intencao(pergunta: str) -> set:
@@ -221,10 +232,43 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
                                   RERANK_MIN_WIKI, "wiki") # Corte antes da reserva de conceitos
         w_docs = _reservar_vagas_conceitos(w_reranked, K_WIKI, K_WIKI_CONCEITOS)
         w_docs = _dedup_docs(cards_garantidos + w_docs)
-        if any(d.metadata.get("tipo") == "doc_fluxo"
-               and d.metadata.get("rerank_score", 0.0) >= 5.0
-               for d in w_docs):
-            e_docs = e_docs[:1]
+
+        # Classes cujo card verbatim já entrou em w_docs não precisam duplicar
+        # o chunk bruto do .h em h_docs (economiza ~3-8 KB por consulta).
+        classes_com_card = {
+            Path(d.metadata.get("source", "")).stem
+            for d in cards_garantidos
+            if d.metadata.get("source")
+        }
+        if classes_com_card:
+            h_docs = [
+                d for d in h_docs
+                if d.metadata.get("classe", "") not in classes_com_card
+            ]
+
+        receitas = [
+            d for d in w_docs
+            if d.metadata.get("tipo") == "doc_fluxo"
+        ]
+        if receitas:
+            melhor_receita = max(
+                receitas,
+                key=lambda d: d.metadata.get("rerank_score", 0.0),
+            )
+            melhor_score = melhor_receita.metadata.get("rerank_score", 0.0)
+            if melhor_score >= RERANK_STRONG_RECIPE:
+                e_docs = e_docs[:1]
+            # Remove receitas secundárias claramente mais fracas (evita colar
+            # ~8 KB de outro problema quando a receita vencedora já disparou,
+            # mantendo a 2ª receita quando há empate técnico como Poisson/H(div)).
+            margem = 0.5 if melhor_score >= 5.0 else (1.5 if melhor_score >= 4.5 else None)
+            if margem is not None:
+                w_docs = [
+                    d for d in w_docs
+                    if d.metadata.get("tipo") != "doc_fluxo"
+                    or d is melhor_receita
+                    or (melhor_score - d.metadata.get("rerank_score", 0.0)) < margem
+                ]
 
     all_docs = h_docs + e_docs + w_docs
     fontes = {doc.metadata.get("source", "?") for doc in all_docs}
