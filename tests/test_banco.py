@@ -103,6 +103,8 @@ class TestContextoDeterministico(unittest.TestCase):
             for semente in ("1", "2"):
                 env = {**os.environ, "PYTHONHASHSEED": semente, "PYTHONPATH": str(RAIZ)}
                 env.pop("GOOGLE_API_KEY", None)
+                env.pop("NVIDIA_API_KEY", None)
+                env.pop("LLM_API_KEY", None)
                 saida = subprocess.run([sys.executable, str(script), pergunta], cwd=RAIZ, env=env,
                                        capture_output=True, text=True, timeout=600)
                 self.assertEqual(saida.returncode, 0, saida.stderr[-2000:])

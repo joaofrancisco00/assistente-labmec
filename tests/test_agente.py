@@ -212,6 +212,20 @@ class TestModeloLocalUsaORag(unittest.TestCase):
             TestRespostaFinalDoAgente()._gerar(CODIGO_CORRETO)
         rag.assert_not_called()
 
+    def test_chat_openai_nvidia_continua_no_agente(self):
+        ctx = _ctx()
+        ctx.llm = type("ChatOpenAI", (_LLMComTools,), {})()
+        executor = type("Executor", (_ExecutorFalso,), {"saida": CODIGO_CORRETO})
+        with patch.object(agent, "gerar_codigo") as rag, \
+             patch.object(agent, "_recuperar_contexto", return_value=([], [], [], {"wiki/x.md"})), \
+             patch.object(agent, "create_tool_calling_agent", return_value=None), \
+             patch.object(agent, "AgentExecutor", executor), \
+             patch.object(pipeline, "_compilar_codigo", return_value=COMPILOU), \
+             redirect_stdout(io.StringIO()):
+            r = agent.gerar_codigo_agente("2D elasticity", ctx)
+        rag.assert_not_called()
+        self.assertTrue(r["valido"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -69,8 +69,11 @@ def ativar_se_configurado():
 
 
 def _chave_llm(llm) -> str:
-    return ":".join(str(getattr(llm, a, "")) for a in ("model", "temperature", "num_ctx")) \
+    modelo = getattr(llm, "model", None) or getattr(llm, "model_name", "")
+    base = ":".join([str(modelo), str(getattr(llm, "temperature", "")), str(getattr(llm, "num_ctx", ""))]) \
         + f":{type(llm).__name__}"
+    extra = getattr(llm, "extra_body", None)
+    return f"{base}:{extra}" if extra else base
 
 
 def buscar(llm, prompt: str):

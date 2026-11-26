@@ -6,6 +6,11 @@ except ImportError:
     ChatGoogleGenerativeAI = None
 
 try:
+    from langchain_openai import ChatOpenAI
+except ImportError:
+    ChatOpenAI = None
+
+try:
     from langchain_ollama import ChatOllama
 except ImportError:
     try:
@@ -60,6 +65,8 @@ except ImportError:
         Chroma = None
 
 # ── Configurações ──────────────────────────────────────────────────────────────
+NVIDIA_BASE_URL        = "https://integrate.api.nvidia.com/v1"
+NVIDIA_MODEL           = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 GEMINI_MODEL           = "gemini-3.6-flash"
 OLLAMA_MODEL           = "qwen2.5-coder:7b"
 

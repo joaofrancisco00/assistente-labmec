@@ -32,8 +32,8 @@ def gerar_codigo_agente(pergunta: str, ctx: PipelineContext, historico: list = N
         print(f"  ℹ️  Modo agente indisponível com o modelo local ({OLLAMA_MODEL}): "
               "ele não chama ferramentas — usando o pipeline RAG")
         _emitir(on_evento, "status",
-                "ℹ️ The Agent needs Gemini (the local model does not call tools) — "
-                "answering with the standard pipeline instead.")
+                "ℹ️ The Agent needs a cloud API (NVIDIA NIM, Gemini, or OpenAI-compatible — "
+                "the local model does not call tools) — answering with the standard pipeline instead.")
         return gerar_codigo(pergunta, ctx, historico=historico, on_evento=on_evento)
     if hasattr(llm, "max_retries"):
         llm = llm.model_copy(update={"max_retries": 4})
@@ -46,7 +46,7 @@ def gerar_codigo_agente(pergunta: str, ctx: PipelineContext, historico: list = N
     except Exception:
         return _resultado_sem_verificacao(
             "⚠️ Error: the current model does not support Tool Calling (Function Calling). "
-            "Switch to Gemini to use the Agent.", set(), llm)
+            "Switch to a cloud API model (e.g. NVIDIA NIM or Gemini) to use the Agent.", set(), llm)
 
     if on_evento:
         on_evento("status", "🔎 Retrieving NeoPZ context for the agent...")

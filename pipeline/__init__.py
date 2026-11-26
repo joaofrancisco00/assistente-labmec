@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 
 from .config import (
+    NVIDIA_BASE_URL,
+    NVIDIA_MODEL,
     GEMINI_MODEL,
     OLLAMA_MODEL,
     NUM_CTX,
@@ -42,6 +44,7 @@ from .config import (
     HuggingFaceEmbeddings,
     Chroma,
     ChatGoogleGenerativeAI,
+    ChatOpenAI,
 )
 
 from .loader import (
@@ -151,7 +154,7 @@ from .context import PipelineContext
 
 
 _MODELOS_LOCAIS = ("ChatOllama", "OllamaLLM", "Ollama")
-_CHAT_MODELS = ("ChatOllama", "ChatGoogleGenerativeAI")
+_CHAT_MODELS = ("ChatOllama", "ChatGoogleGenerativeAI", "ChatOpenAI")
 
 
 def _eh_modelo_local(llm) -> bool:
@@ -469,7 +472,10 @@ def _resultado_de(v: dict, valido: bool, fontes, tentativas: int,
                              "enums_invalidos", "namespaces_faltando", "compilacao", "execucao", "cmake", "classes_legado", "classes_indisponiveis",
                              "classes_usuario", "correcoes_automaticas")},
         "valido":         valido,
-        "modelo":         getattr(llm, "model", type(llm).__name__) if llm is not None else "desconhecido",
+        "modelo":         (
+            (getattr(llm, "model", None) or getattr(llm, "model_name", None) or type(llm).__name__)
+            if llm is not None else "desconhecido"
+        ),
         "diagnosticos":   diagnosticos if diagnosticos is not None else [],
         "fontes_nao_api": sorted(f for f in fontes if _fora_da_api(f) == "teste/benchmark"),
         "fontes":         set(fontes),
@@ -629,8 +635,12 @@ def gerar_codigo(
                     llm = llm_principal
                     roteado_local = False
                     continue
-                if ("503" in erro_str or "429" in erro_str) and _api_try < _MAX_RETRIES_API:
-                    print(f"  ⚠️  API do Google indisponível ou limite atingido. Acionando o Ollama local ({OLLAMA_MODEL}) imediatamente...")
+                _erros_transientes = ("429", "502", "503", "504", "rate limit", "too many requests")
+                if (not _eh_modelo_local(llm)
+                        and any(tok in erro_str.lower() for tok in _erros_transientes)
+                        and _api_try < _MAX_RETRIES_API):
+                    print(f"  ⚠️  API remota indisponível ou limite atingido ({type(e).__name__}). "
+                          f"Acionando o Ollama local ({OLLAMA_MODEL}) imediatamente...")
                     local = _criar_llm_local()
                     if local is not None:
                         llm = local
@@ -743,16 +753,47 @@ def gerar_codigo(
 
 def obter_llm():
     llm_cache.ativar_se_configurado()
-    if "GOOGLE_API_KEY" in os.environ and ChatGoogleGenerativeAI is not None:
-        print(f"  ☁️  Usando Gemini ({GEMINI_MODEL}) via API...")
-        return ChatGoogleGenerativeAI(model=GEMINI_MODEL, temperature=TEMPERATURE, max_retries=0)
-    else:
-        local = _criar_llm_local()
-        if local is None:
-            print("Erro: Nem o pacote do Gemini nem o do Ollama foram encontrados.")
-            exit(1)
-        print(f"  💻 Usando modelo local ({OLLAMA_MODEL}) via Ollama ({type(local).__name__})...")
-        return local
+    usar_local = os.environ.get("USAR_LOCAL", "").strip().lower() in ("1", "true", "yes", "sim")
+    if not usar_local:
+        if os.environ.get("LLM_API_KEY") and ChatOpenAI is not None:
+            modelo = os.environ.get("LLM_MODEL") or NVIDIA_MODEL
+            base_url = os.environ.get("LLM_BASE_URL") or None
+            print(f"  ☁️  Usando API compatível com OpenAI ({modelo})...")
+            kwargs = dict(
+                model=modelo,
+                api_key=os.environ["LLM_API_KEY"],
+                temperature=TEMPERATURE,
+                max_retries=0,
+            )
+            if base_url:
+                kwargs["base_url"] = base_url
+            return ChatOpenAI(**kwargs)
+        if os.environ.get("NVIDIA_API_KEY") and ChatOpenAI is not None:
+            modelo = os.environ.get("NVIDIA_MODEL") or NVIDIA_MODEL
+            base_url = os.environ.get("NVIDIA_BASE_URL") or NVIDIA_BASE_URL
+            thinking = os.environ.get("NVIDIA_THINKING", "0").strip().lower() in ("1", "true", "yes", "sim")
+            kwargs = dict(
+                model=modelo,
+                api_key=os.environ["NVIDIA_API_KEY"],
+                base_url=base_url,
+                temperature=TEMPERATURE,
+                max_retries=0,
+            )
+            if not thinking and modelo.startswith(("nvidia/nemotron", "minimaxai/", "z-ai/")):
+                kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+            modo_think = "thinking=on" if thinking else "fast"
+            print(f"  ☁️  Usando NVIDIA NIM ({modelo}, {modo_think}) via API...")
+            return ChatOpenAI(**kwargs)
+        if os.environ.get("GOOGLE_API_KEY") and ChatGoogleGenerativeAI is not None:
+            modelo = os.environ.get("GEMINI_MODEL") or GEMINI_MODEL
+            print(f"  ☁️  Usando Gemini ({modelo}) via API...")
+            return ChatGoogleGenerativeAI(model=modelo, temperature=TEMPERATURE, max_retries=0)
+    local = _criar_llm_local()
+    if local is None:
+        print("Erro: Nenhum provedor de LLM (NVIDIA/OpenAI, Gemini ou Ollama) foi encontrado.")
+        exit(1)
+    print(f"  💻 Usando modelo local ({OLLAMA_MODEL}) via Ollama ({type(local).__name__})...")
+    return local
 
 
 def main():

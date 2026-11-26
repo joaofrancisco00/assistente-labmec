@@ -1563,5 +1563,158 @@ class TestIntencoesNovasEPodaExemplos(unittest.TestCase):
         self.assertEqual(receitas, {"wiki/flows/manual.md", "wiki/flows/poisson2d.md"})
 
 
+class TestProvedoresNvidiaEOpenAICompativel(unittest.TestCase):
+    def test_obter_llm_usa_nvidia_nim_quando_chave_definida(self):
+        import os
+
+        env_limpo = {
+            k: v for k, v in os.environ.items()
+            if k not in ("LLM_API_KEY", "NVIDIA_API_KEY", "NVIDIA_MODEL", "NVIDIA_BASE_URL",
+                         "NVIDIA_THINKING", "GOOGLE_API_KEY", "USAR_LOCAL")
+        }
+        env_limpo["NVIDIA_API_KEY"] = "nvapi-teste"
+        capturado = {}
+
+        def _fake_chat_openai(**kwargs):
+            capturado.update(kwargs)
+            return _LLMFalso("ok")
+
+        with patch.dict(os.environ, env_limpo, clear=True), \
+             patch.object(pipeline, "ChatOpenAI", side_effect=_fake_chat_openai), \
+             redirect_stdout(io.StringIO()):
+            pipeline.obter_llm()
+        self.assertEqual(capturado["api_key"], "nvapi-teste")
+        self.assertEqual(capturado["base_url"], pipeline.NVIDIA_BASE_URL)
+        self.assertEqual(capturado["model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        self.assertEqual(capturado["max_retries"], 0)
+        self.assertEqual(
+            capturado["extra_body"],
+            {"chat_template_kwargs": {"enable_thinking": False}},
+        )
+
+    def test_obter_llm_nvidia_com_thinking_ligado_omite_enable_thinking_false(self):
+        import os
+
+        env_limpo = {
+            "NVIDIA_API_KEY": "nvapi-teste",
+            "NVIDIA_THINKING": "1",
+        }
+        capturado = {}
+
+        def _fake_chat_openai(**kwargs):
+            capturado.update(kwargs)
+            return _LLMFalso("ok")
+
+        with patch.dict(os.environ, env_limpo, clear=True), \
+             patch.object(pipeline, "ChatOpenAI", side_effect=_fake_chat_openai), \
+             redirect_stdout(io.StringIO()):
+            pipeline.obter_llm()
+        self.assertNotIn("extra_body", capturado)
+
+    def test_obter_llm_usa_api_generica_openai_compativel(self):
+        import os
+
+        env_limpo = {
+            "LLM_API_KEY": "sk-deepseek",
+            "LLM_BASE_URL": "https://api.deepseek.com",
+            "LLM_MODEL": "deepseek-flash",
+            "NVIDIA_API_KEY": "nvapi-ignorado",
+        }
+        capturado = {}
+
+        def _fake_chat_openai(**kwargs):
+            capturado.update(kwargs)
+            return _LLMFalso("ok")
+
+        with patch.dict(os.environ, env_limpo, clear=True), \
+             patch.object(pipeline, "ChatOpenAI", side_effect=_fake_chat_openai), \
+             redirect_stdout(io.StringIO()):
+            pipeline.obter_llm()
+        self.assertEqual(capturado["api_key"], "sk-deepseek")
+        self.assertEqual(capturado["base_url"], "https://api.deepseek.com")
+        self.assertEqual(capturado["model"], "deepseek-flash")
+
+    def test_usar_local_forca_ollama_mesmo_com_chaves_de_api(self):
+        import os
+
+        env_limpo = {
+            "USAR_LOCAL": "1",
+            "NVIDIA_API_KEY": "nvapi-teste",
+            "GOOGLE_API_KEY": "google-teste",
+        }
+        local_falso = _LLMFalso("local")
+        with patch.dict(os.environ, env_limpo, clear=True), \
+             patch.object(pipeline, "_criar_llm_local", return_value=local_falso) as criar_local, \
+             patch.object(pipeline, "ChatOpenAI") as openai_cls, \
+             patch.object(pipeline, "ChatGoogleGenerativeAI") as gemini_cls, \
+             redirect_stdout(io.StringIO()):
+            llm = pipeline.obter_llm()
+        self.assertIs(llm, local_falso)
+        criar_local.assert_called_once()
+        openai_cls.assert_not_called()
+        gemini_cls.assert_not_called()
+
+    def test_sem_chaves_continua_usando_ollama_local(self):
+        import os
+
+        local_falso = _LLMFalso("local")
+        with patch.dict(os.environ, {}, clear=True), \
+             patch.object(pipeline, "_criar_llm_local", return_value=local_falso) as criar_local, \
+             redirect_stdout(io.StringIO()):
+            llm = pipeline.obter_llm()
+        self.assertIs(llm, local_falso)
+        criar_local.assert_called_once()
+
+    def test_chat_openai_recebe_mensagens_system_human_e_nao_passa_por_hibrido(self):
+        ChatOpenAIFalso = type("ChatOpenAI", (_LLMFalso,), {})
+        llm = ChatOpenAIFalso("Resposta via NVIDIA NIM.")
+        local = _LLMFalso("Local nao chamado.")
+        with patch.object(pipeline, "_criar_llm_local", return_value=local), \
+             patch.object(pipeline, "_recuperar_contexto", return_value=([], [], [], set())), \
+             redirect_stdout(io.StringIO()):
+            r = pipeline.gerar_codigo(
+                "What is TPZGeoMesh?",
+                llm=llm, headers_db=MockDB(), examples_db=MockDB(),
+                whitelist={"TPZGeoMesh"}, headers_whitelist={"pzgmesh.h"},
+                system_base="system",
+            )
+        self.assertEqual(local.prompts, [])
+        self.assertEqual(r["resposta"], "Resposta via NVIDIA NIM.")
+        self.assertIsInstance(llm.prompts[0], list)
+        self.assertEqual(llm.prompts[0][0], ("system", "system"))
+        self.assertEqual(llm.prompts[0][1][0], "human")
+
+    def test_chat_openai_cai_para_local_em_rate_limit_sem_sobrescrever_ctx(self):
+        class _OpenAIFalhaRateLimit:
+            model_name = "mistralai/mistral-large-4-1t-a52b"
+
+            def stream(self, prompt):
+                raise RuntimeError("Rate limit exceeded")
+
+        OpenAIFalha = type("ChatOpenAI", (_OpenAIFalhaRateLimit,), {})
+        ctx = pipeline.PipelineContext(
+            llm=OpenAIFalha(), headers_db=MockDB(), examples_db=MockDB(), wiki_db=None,
+            whitelist={"TPZGeoMesh"}, headers_whitelist={"pzgmesh.h"},
+            methods_whitelist=set(), class_header_index={}, class_methods_index={},
+            collisions={}, renames={}, legacy_classes=set(), system_base="system",
+        )
+        llm_original = ctx.llm
+        fallback_llm = _LLMFalso("Fallback local ok.")
+        with patch.object(pipeline, "_criar_llm_local", return_value=fallback_llm), \
+             redirect_stdout(io.StringIO()):
+            r = pipeline.gerar_codigo("What is TPZGeoMesh?", ctx)
+        self.assertEqual(r["resposta"], "Fallback local ok.")
+        self.assertIs(ctx.llm, llm_original)
+
+    def test_chave_cache_suporta_model_name(self):
+        class _SomenteModelName:
+            model_name = "mistralai/mistral-large-4-1t-a52b"
+            temperature = 0.1
+
+        chave = pipeline.llm_cache._chave_llm(_SomenteModelName())
+        self.assertIn("mistralai/mistral-large-4-1t-a52b", chave)
+        self.assertIn("0.1", chave)
+
+
 if __name__ == "__main__":
     unittest.main()

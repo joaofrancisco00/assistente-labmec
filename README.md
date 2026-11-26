@@ -72,6 +72,29 @@ caffeinate -i uv run app.py
 
 Acesse no navegador: `http://localhost:7860`
 
+### Escolhendo o provedor de LLM (Local, NVIDIA NIM, Gemini ou OpenAI-compatible)
+
+O assistente **mantém o modo 100% local (Ollama) como padrão** sempre que nenhuma chave de API estiver definida. Para acelerar as respostas (~5–15s) e habilitar o **Modo Agente**, você pode usar uma API externa configurando variáveis de ambiente (ou um arquivo `.env` a partir de `.env.example`):
+
+| Modo | Variáveis de ambiente | Observação |
+|---|---|---|
+| **Local (padrão)** | *(nenhuma chave)* ou `USAR_LOCAL=1` | Roda 100% local via Ollama (`qwen2.5-coder:7b`) |
+| **NVIDIA NIM (grátis p/ pesquisa)** | `NVIDIA_API_KEY=nvapi-...` *(opcional: `NVIDIA_MODEL`, `NVIDIA_THINKING=1`)* | Crie a chave em `build.nvidia.com`; padrão: `nvidia/nemotron-3.5-super-vl-120b-a12b` (~10–15s) |
+| **Google Gemini** | `GOOGLE_API_KEY=...` *(opcional: `GEMINI_MODEL`, `ROTEAMENTO_HIBRIDO=0`)* | Usa `ChatGoogleGenerativeAI` |
+| **OpenAI-compatible** *(DeepSeek, OpenRouter, Groq, OpenAI)* | `LLM_API_KEY=...`, `LLM_BASE_URL=...`, `LLM_MODEL=...` | Tem prioridade sobre `NVIDIA_API_KEY` e `GOOGLE_API_KEY` |
+
+Exemplos:
+
+```bash
+# Usando .env (ex.: com NVIDIA_API_KEY)
+uv run --env-file .env app.py
+
+# Forçando o modelo local mesmo com chaves configuradas no ambiente
+USAR_LOCAL=1 uv run app.py
+```
+
+Em caso de erro temporário da API remota (`429`, `502`, `503`, `504`), o pipeline aciona o Ollama local automaticamente como fallback.
+
 ### Entendendo os selos de validação
 
 Toda resposta vem com um selo no rodapé:
