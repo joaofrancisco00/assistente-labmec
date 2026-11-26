@@ -180,7 +180,7 @@ def _compilar_codigo(resposta: str, timeout: int = TIMEOUT_COMPILACAO) -> dict:
                      for n in par if n in _STUBS_CONVENCIONAIS}
             if nomes:
                 extras = sorted({_STUBS_CONVENCIONAIS[n][1] for n in nomes})
-                externs = [f"extern {_STUBS_CONVENCIONAIS[n][0]}{n};"
+                externs = [f"extern {_STUBS_CONVENCIONAIS[n][0]} {n};"
                            for n in sorted(nomes)]
                 tu_stub = ("\n".join(f'#include "{h}"' for h in extras)
                            + "\n" + "\n".join(externs)

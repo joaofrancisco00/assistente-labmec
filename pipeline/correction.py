@@ -17,6 +17,7 @@ from .compilation import _BLOCO_CODIGO_RE
 from .validation import (
     _motivo_indisponivel,
     _include_para_header,
+    _somente_codigo,
     _validar_namespaces,
 )
 
@@ -41,7 +42,7 @@ def _corrigir_classes_automaticamente(codigo: str, whitelist: set, renames: dict
     if not whitelist:
         return codigo, []
 
-    usadas = find_tpz_classes_in_code(codigo)
+    usadas = find_tpz_classes_in_code(_somente_codigo(codigo))
     alucinadas = [c for c in usadas
                   if c not in whitelist and c not in (ignorar or ())]
     if not alucinadas:
@@ -190,7 +191,7 @@ def _corrigir_includes_automaticamente(
     if not class_header_index:
         return "\n".join(linhas), correcoes
 
-    usadas = find_tpz_classes_in_code(codigo)
+    usadas = find_tpz_classes_in_code(_somente_codigo(codigo))
     necessarios = {
         classe: class_header_index[classe]
         for classe in usadas

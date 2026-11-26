@@ -79,6 +79,8 @@ from .retrieval import (
 from .validation import (
     _resposta_contem_codigo,
     _validar_codigo,
+    _classe_negada_em_prosa,
+    _somente_codigo,
     _extrair_includes,
     _includes_com_caminho,
     _validar_includes,
@@ -325,7 +327,10 @@ def _verificar_resposta(
             print(f"  🔧 Corrigido automaticamente: {', '.join(correcoes_automaticas)}")
             _emitir(on_evento, "status", f"🔧 Automatically fixed: {', '.join(correcoes_automaticas)}")
 
-    classes_alucinadas = _validar_codigo(resposta, set(whitelist or set()) | set(classes_usuario))
+    classes_alucinadas = [
+        c for c in _validar_codigo(resposta, set(whitelist or set()) | set(classes_usuario))
+        if not _classe_negada_em_prosa(c, resposta, pergunta)
+    ]
     if tem_codigo:
         includes_errados = _validar_includes(resposta, headers_whitelist)
         includes_por_classe = _validar_includes_por_classe(resposta, class_header_index, collisions)
@@ -346,7 +351,7 @@ def _verificar_resposta(
         enums_invalidos = {}
         namespaces_faltando = {}
 
-    classes_legado_usadas = sorted(find_tpz_classes_in_code(resposta) & legacy_classes)
+    classes_legado_usadas = sorted(find_tpz_classes_in_code(_somente_codigo(resposta)) & legacy_classes)
 
     classes_indisponiveis = (_classes_indisponiveis(resposta, class_header_index)
                              if tem_codigo else {})

@@ -1716,5 +1716,90 @@ class TestProvedoresNvidiaEOpenAICompativel(unittest.TestCase):
         self.assertIn("0.1", chave)
 
 
+class TestProsaVsCodigoNaValidacao(unittest.TestCase):
+    def test_prosa_nao_injeta_include_nem_dispara_regra_semantica(self):
+        resposta = (
+            "```cpp\n"
+            '#include "DarcyFlow/TPZDarcyFlow.h"\n'
+            "auto *mat = new TPZDarcyFlow(1, 2);\n"
+            "mat->SetConstantPermeability(1.0);\n"
+            "```\n\n"
+            "Note: do not use `TPZHybridDarcyFlow` or `TPZMixedDarcyFlow` for H1 Darcy.\n"
+        )
+        chi = {
+            "TPZDarcyFlow": "Material/DarcyFlow/TPZDarcyFlow.h",
+            "TPZHybridDarcyFlow": "Material/DarcyFlow/TPZHybridDarcyFlow.h",
+            "TPZMixedDarcyFlow": "Material/DarcyFlow/TPZMixedDarcyFlow.h",
+        }
+        v = pipeline._verificar_resposta(
+            resposta,
+            whitelist={"TPZDarcyFlow", "TPZHybridDarcyFlow", "TPZMixedDarcyFlow"},
+            headers_whitelist={"TPZDarcyFlow.h", "TPZHybridDarcyFlow.h", "TPZMixedDarcyFlow.h"},
+            methods_whitelist={"SetConstantPermeability"},
+            class_header_index=chi,
+            class_methods_index={"TPZDarcyFlow": {"SetConstantPermeability": {"min_args": 1, "max_args": 1}}},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="Write complete C++ code to solve a 2D Darcy flow problem in H1 space.",
+        )
+        self.assertNotIn("TPZHybridDarcyFlow.h", v["resposta"])
+        self.assertEqual(v["includes_por_classe"], {})
+        self.assertEqual(v["erros_semanticos"], [])
+        self.assertTrue(v["nomes_ok"])
+
+    def test_classe_inexistente_da_pergunta_negada_em_prosa_nao_e_alucinacao(self):
+        resposta = (
+            "The class **TPZNavierStokes does not exist** in NeoPZ. "
+            "There is no built-in Navier-Stokes material in the library."
+        )
+        v = pipeline._verificar_resposta(
+            resposta,
+            whitelist={"TPZGeoMesh", "TPZMatPoisson"},
+            headers_whitelist={"pzgmesh.h"},
+            methods_whitelist=set(),
+            class_header_index={}, class_methods_index={},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="How do I use TPZNavierStokes for cavity flow?",
+        )
+        self.assertEqual(v["alucinacoes"], [])
+        self.assertTrue(v["valido"])
+
+    def test_classe_inexistente_em_codigo_ou_sem_negacao_continua_alucinacao(self):
+        # Em bloco de código, mesmo negada na prosa, continua alucinação
+        com_codigo = (
+            "TPZNavierStokes does not exist, but here is code:\n\n"
+            "```cpp\nauto *m = new TPZNavierStokes();\n```\n"
+        )
+        v1 = pipeline._verificar_resposta(
+            com_codigo,
+            whitelist={"TPZGeoMesh"}, headers_whitelist=set(), methods_whitelist=set(),
+            class_header_index={}, class_methods_index={},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="How do I use TPZNavierStokes?",
+        )
+        self.assertIn("TPZNavierStokes", v1["alucinacoes"])
+
+        # Em prosa afirmando que existe (sem negação), continua alucinação
+        sem_negacao = "Use TPZNavierStokes to solve the cavity flow problem."
+        v2 = pipeline._verificar_resposta(
+            sem_negacao,
+            whitelist={"TPZGeoMesh"}, headers_whitelist=set(), methods_whitelist=set(),
+            class_header_index={}, class_methods_index={},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="How do I use TPZNavierStokes?",
+        )
+        self.assertIn("TPZNavierStokes", v2["alucinacoes"])
+
+        # Classe inventada que NÃO estava na pergunta continua alucinação mesmo negada
+        nao_perguntada = "TPZInventada does not exist in NeoPZ."
+        v3 = pipeline._verificar_resposta(
+            nao_perguntada,
+            whitelist={"TPZGeoMesh"}, headers_whitelist=set(), methods_whitelist=set(),
+            class_header_index={}, class_methods_index={},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="How do I solve cavity flow?",
+        )
+        self.assertIn("TPZInventada", v3["alucinacoes"])
+
+
 if __name__ == "__main__":
     unittest.main()

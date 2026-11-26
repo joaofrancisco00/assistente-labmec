@@ -29,7 +29,12 @@ from pathlib import Path
 from pipeline import (
     gerar_codigo,
 )
+from pipeline.compilation import _extrair_blocos_codigo
 from pipeline.cpp_parser import remover_comentarios
+
+
+def _so_codigo(resposta: str) -> str:
+    return remover_comentarios(_extrair_blocos_codigo(resposta) or resposta)
 
 # ── Casos de benchmark ─────────────────────────────────────────────────────────
 # Cada check recebe o dict `resultado` de gerar_codigo (a resposta final está
@@ -91,8 +96,9 @@ _CTOR_ELAST_COMPLETO_RE = re.compile(r"TPZElasticity2D\s*\(([^)]*,){5}[^)]*\)")
 
 
 def _elasticidade_bem_construida(resposta: str) -> bool:
-    # comentários (ex.: avisos copiados da receita) não podem reprovar o check
-    limpo = remover_comentarios(resposta)
+    # checa apenas o código (comentários e explicações em prosa avisando para
+    # não usar SetElasticity não podem reprovar um código correto)
+    limpo = _so_codigo(resposta)
     return (_CTOR_ELAST_COMPLETO_RE.search(limpo) is not None
             and "SetElasticity" not in limpo)
 
@@ -125,7 +131,21 @@ def _bc_neumann(resposta: str) -> bool:
 
 
 def _refina_uniformemente(resposta: str) -> bool:
-    return "UniformRefinement" in resposta or "Divide" in resposta
+    return "UniformRefinement" in resposta or "UniformRefine" in resposta or "Divide" in resposta
+
+
+_ORDEM_PADRAO_RE = re.compile(r"SetDefaultOrder\s*\(\s*(\w+)\s*\)")
+
+
+def _ordem_padrao_2(resposta: str) -> bool:
+    codigo = _so_codigo(resposta)
+    for m in _ORDEM_PADRAO_RE.finditer(codigo):
+        arg = m.group(1)
+        if arg == "2":
+            return True
+        if re.search(rf"\b{re.escape(arg)}\s*(?:=\s*2\b|\{{\s*2\s*\}})", codigo):
+            return True
+    return False
 
 
 def _exporta_vtk(resposta: str) -> bool:
@@ -172,8 +192,8 @@ CASOS = [
             "material_correto":    lambda r: re.search(r"new\s+TPZMatPoisson\s*<", r["resposta"]) is not None,
             "sem_elasticidade":    lambda r: "TPZElasticity" not in r["resposta"],
             "include_qualificado": lambda r: "Poisson/TPZMatPoisson.h" in r["resposta"],
-            "sem_api_antiga":      lambda r: ("TPZDummyFunction" not in r["resposta"]
-                                              and "TPZMatPlaca2" not in r["resposta"]
+            "sem_api_antiga":      lambda r: ("TPZDummyFunction" not in _so_codigo(r["resposta"])
+                                              and "TPZMatPlaca2" not in _so_codigo(r["resposta"])
                                               and not r["classes_legado"]),
             "esqueleto_completo":  lambda r: ("AutoBuild" in r["resposta"]
                                               and "Assemble" in r["resposta"]),
@@ -227,9 +247,9 @@ CASOS = [
         "checks": {
             "validacao_limpa":     lambda r: r["valido"],
             "material_h1":         lambda r: "TPZDarcyFlow" in r["resposta"],
-            "nao_usa_hibrido":     lambda r: "TPZHybridDarcyFlow" not in r["resposta"],
-            "nao_usa_misto":       lambda r: ("TPZMixedDarcyFlow" not in r["resposta"]
-                                              and "TPZMultiphysicsCompMesh" not in r["resposta"]),
+            "nao_usa_hibrido":     lambda r: "TPZHybridDarcyFlow" not in _so_codigo(r["resposta"]),
+            "nao_usa_misto":       lambda r: ("TPZMixedDarcyFlow" not in _so_codigo(r["resposta"])
+                                              and "TPZMultiphysicsCompMesh" not in _so_codigo(r["resposta"])),
             "include_qualificado": lambda r: "DarcyFlow/TPZDarcyFlow.h" in r["resposta"],
             "permeabilidade":      lambda r: "SetConstantPermeability" in r["resposta"],
             "sem_alegacao_falsa":  lambda r: _sem_alegacao_de_compilacao(r["resposta"]),
@@ -378,8 +398,7 @@ CASOS = [
             "espaco_hdiv":         lambda r: ("SetAllCreateFunctionsHDiv" in r["resposta"]
                                               or "TPZHDivApproxCreator" in r["resposta"]),
             "nao_usa_continuo":    lambda r: "SetAllCreateFunctionsContinuous" not in r["resposta"],
-            "ordem_2":             lambda r: re.search(r"SetDefaultOrder\s*\(\s*2\s*\)",
-                                                       r["resposta"]) is not None,
+            "ordem_2":             lambda r: _ordem_padrao_2(r["resposta"]),
             "sem_api_antiga":      lambda r: not r["classes_legado"],
         },
     },
@@ -402,7 +421,6 @@ CASOS = [
         # + `NodeVec().PushBack(&node)` — tudo API inventada. O caminho real é
         # NodeVec().AllocateNewElement()/SetCoord + CreateGeoElement(4 args).
         "nome": "elemento_triangulo_manual",
-        "programa": True,
         "receita": False,
         "pergunta": ("Generate C++ code with NeoPZ to initialize a geometric element "
                      "of type TPZTriangle in a TPZGeoMesh geometric mesh, including "
@@ -536,7 +554,7 @@ CASOS_SONDAGEM = [
                      "Mostre o código completo."),
         "checks": {
             "validacao_limpa":    lambda r: r["valido"],
-            "sem_create_grid_1d": lambda r: "CreateGeoMeshOnGrid" not in remover_comentarios(r["resposta"]),
+            "sem_create_grid_1d": lambda r: "CreateGeoMeshOnGrid" not in _so_codigo(r["resposta"]),
             "compilou":           _compilou,
         },
     },

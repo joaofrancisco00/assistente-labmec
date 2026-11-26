@@ -163,6 +163,20 @@ class TestCompilacaoDeVerdade(unittest.TestCase):
         r = pipeline._compilar_codigo(bloco(codigo))
         self.assertEqual(r["status"], "ok", r["erros"])
 
+    def test_stub_an_tem_espaco_entre_tipo_e_nome(self):
+        # Regressão: tipos sem '*' (TPZLinearAnalysis) geravam `extern TPZLinearAnalysisan;`
+        codigo = (
+            '#include "TPZVTKGenerator.h"\n'
+            '#include "TPZLinearAnalysis.h"\n'
+            '#include "pzvec.h"\n'
+            '#include <string>\n'
+            'TPZVec<std::string> fields = {"Solution"};\n'
+            'TPZVTKGenerator vtk(an.Mesh(), fields, "out", 1);\n'
+            'vtk.Do();'
+        )
+        r = pipeline._compilar_codigo(bloco(codigo))
+        self.assertEqual(r["status"], "ok", r["erros"])
+
     def test_variavel_desconhecida_continua_inconclusiva(self):
         # Nome fora do mapa de stubs convencionais: sem declaração possível,
         # segue artefato do recorte — 'inconclusivo', nunca 'erros'

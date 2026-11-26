@@ -12,8 +12,37 @@ from .cpp_parser import (
 from .config import (
     HEADERS_SISTEMA,
 )
-from .compilation import _extrair_blocos_codigo, _neopz_prefix, _include_flags
+from .compilation import _BLOCO_CODIGO_RE, _extrair_blocos_codigo, _neopz_prefix, _include_flags
 from .retrieval import _pergunta_e_explicativa
+
+_NEGACAO_CLASSE_RE = re.compile(
+    r"(?i)\b(?:does\s+not\s+exist|doesn['’]t\s+exist|do\s+not\s+exist|"
+    r"not\s+(?:exist|a\s+real|a\s+valid|present|available|found|part\s+of|in\s+neopz)|"
+    r"no\s+(?:such\s+)?(?:class|material|header)|"
+    r"n[ãa]o\s+existe|inexistente)\b"
+)
+
+
+def _somente_codigo(texto: str) -> str:
+    """Retorna os blocos de código fenced sem comentários; se não houver bloco
+    fenced (ex.: testes passando C++ cru), cai para o texto inteiro sem comentários."""
+    return remover_comentarios(_extrair_blocos_codigo(texto) or texto)
+
+
+def _classe_negada_em_prosa(classe: str, resposta: str, pergunta: str = None) -> bool:
+    """True quando uma classe inexistente foi trazida pela PERGUNTA do usuário,
+    não aparece em nenhum bloco de código da resposta e o texto em prosa
+    explicitamente informa que ela não existe no NeoPZ."""
+    if not pergunta or classe not in find_tpz_classes_in_code(pergunta):
+        return False
+    codigo_blocos = remover_comentarios(_extrair_blocos_codigo(resposta))
+    if classe in find_tpz_classes_in_code(codigo_blocos):
+        return False
+    prosa = _BLOCO_CODIGO_RE.sub(" ", resposta)
+    for paragrafo in re.split(r"\n\s*\n", prosa):
+        if re.search(r"\b" + re.escape(classe) + r"\b", paragrafo) and _NEGACAO_CLASSE_RE.search(paragrafo):
+            return True
+    return False
 
 def _resposta_contem_codigo(resposta: str) -> bool:
     if "```" in resposta:
@@ -85,7 +114,7 @@ def _classes_indisponiveis(codigo: str, class_header_index: dict) -> dict:
     if not class_header_index:
         return {}
     indisponiveis = {}
-    for classe in find_tpz_classes_in_code(codigo):
+    for classe in find_tpz_classes_in_code(_somente_codigo(codigo)):
         caminho = class_header_index.get(classe)
         if not caminho:
             continue
@@ -98,8 +127,9 @@ def _validar_includes_por_classe(codigo: str, class_header_index: dict, collisio
     if not class_header_index:
         return {}
 
-    usadas = find_tpz_classes_in_code(codigo)
-    includes_atuais = _includes_com_caminho(codigo)
+    fonte = _somente_codigo(codigo)
+    usadas = find_tpz_classes_in_code(fonte)
+    includes_atuais = _includes_com_caminho(fonte)
 
     faltando = {}
     for classe in usadas:
