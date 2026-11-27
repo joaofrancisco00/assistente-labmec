@@ -188,6 +188,24 @@ def _corrigir_includes_automaticamente(
             linhas[i] = linha[:m.start(2)] + novo_caminho + linha[m.end(2):]
             correcoes.append(f'#include "{caminho_inc}" → "{novo_caminho}"')
 
+    if class_header_index:
+        # Header chutado com o nome da classe (ex.: #include "TPZFMatrix.h" → "pzfmatrix.h")
+        for i, linha in enumerate(linhas):
+            m = re.search(r'(#include\s*")([^"]+\.h)(")', linha)
+            if not m:
+                continue
+            caminho_inc = m.group(2)
+            nome = Path(caminho_inc).name
+            if headers_whitelist and nome in headers_whitelist:
+                continue
+            stem = Path(nome).stem
+            if stem in class_header_index and stem not in collisions:
+                caminho_real = class_header_index[stem]
+                if not _motivo_indisponivel(caminho_real):
+                    forma_certa = _include_para_header(caminho_real)
+                    linhas[i] = linha[:m.start(2)] + forma_certa + linha[m.end(2):]
+                    correcoes.append(f'#include "{caminho_inc}" → "{forma_certa}"')
+
     if not class_header_index:
         return "\n".join(linhas), correcoes
 

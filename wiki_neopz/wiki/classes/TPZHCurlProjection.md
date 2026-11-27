@@ -23,3 +23,6 @@ Public methods (exact declarations from the header):
 - `void Errors(const TPZMaterialDataT<TVar> &data, TPZVec<REAL> &errors) override`
 - `[[nodiscard]] int IntegrationRuleOrder(const int elPMaxOrder) const override`
 - `virtual int ClassId() const override`
+
+Does NOT exist (common mistakes):
+- The target function passed to `SetForcingFunction([](const TPZVec<REAL> &x, TPZVec<STATE> &res) { ... }, pOrder)` receives `res` sized to `fDim + fCurlDim` (**3 entries in 2D**: `res[0], res[1]` = 2D vector field and `res[2]` = scalar z-curl; **6 entries in 3D**: `res[0..2]` = field and `res[3..5]` = 3D curl). Do NOT access beyond `res.size()-1`, and always call `SetAllCreateFunctionsHCurl()` + `AutoBuild()`.

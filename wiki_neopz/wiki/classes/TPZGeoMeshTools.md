@@ -14,4 +14,4 @@ Public methods (exact declarations from the header):
 - `TPZGeoEl* FindCloseElement(TPZGeoMesh* gmesh, TPZVec<REAL> &x, int64_t & InitialElIndex, const std::set<int>& matids)`
 
 Does NOT exist (common mistakes):
-- `CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, allocate nodes with `gmesh->NodeVec().AllocateNewElement()` and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.
+- `CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, use `TPZGeoMeshTools::CreateGeoMesh1D(...)` or allocate nodes manually (`gmesh->NodeVec().AllocateNewElement()`) and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.

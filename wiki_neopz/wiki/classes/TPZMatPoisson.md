@@ -23,3 +23,6 @@ Public methods (exact declarations from the header):
 - `void GetSolDimensions(uint64_t &u_len, uint64_t &du_row, uint64_t &du_col) const override`
 - `void Errors(const TPZMaterialDataT<TVar>&data, TPZVec<REAL> &errors) override`
 - `virtual int ClassId() const override`
+
+Does NOT exist (common mistakes):
+- Inherits `SetForcingFunction`, `CreateBC` from `TPZMaterialT`/`TPZMatBase` and `SetExactSol` from `TPZMatErrorSingleSpace<STATE>`; exact errors are computed via `TPZLinearAnalysis::SetExact(...)` + `an.PostProcessError(errors, false)`.

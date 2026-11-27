@@ -27,3 +27,6 @@ Public methods (exact declarations from the header):
 - `[[nodiscard]] int ClassId() const override`
 - `[[nodiscard]] TPZMaterial *NewMaterial() const override`
 - `void Print(std::ostream & out) const override`
+
+Does NOT exist (common mistakes):
+- Always call `mat->SetConstantPermeability(k);` in H1 Darcy. Inherits `SetForcingFunction` and `CreateBC` from `TPZMatBase`; exact errors are computed via `TPZLinearAnalysis::SetExact(exactSol, pOrder)` + `an.PostProcessError(errors, false)` (NOT `SetExactSol` or `EvaluateError` on `TPZCompMesh`).

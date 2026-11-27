@@ -80,7 +80,7 @@ def _ler_vtk(caminho: Path) -> dict:
     pontos, campos, i = 0, {}, 0
     while i < len(linhas):
         tokens = linhas[i].split()
-        if tokens[:1] == ["POINT_DATA"]:
+        if (tokens[:1] == ["POINT_DATA"] or (tokens[:1] == ["POINTS"] and pontos == 0)) and len(tokens) >= 2:
             pontos = int(tokens[1])
         elif tokens[:1] in (["SCALARS"], ["VECTORS"]) and pontos:
             nome, n = tokens[1], pontos * (1 if tokens[0] == "SCALARS" else 3)

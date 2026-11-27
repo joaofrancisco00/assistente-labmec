@@ -158,10 +158,42 @@ _NOTAS_CARDS = {
         "Set polynomial order with `hdivCreator.SetDefaultOrder(pOrder);` (`HdivFamily()` is a getter taking 0 args; to change family call `SetHdivFamily(HDivFamily::EHDivStandard)` with values from `TPZEnumApproxFamily.h`: `EHDivStandard`, `EHDivConstant`, `EHDivKernel`).",
     ],
     "TPZGeoMeshTools": [
-        "`CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, allocate nodes with `gmesh->NodeVec().AllocateNewElement()` and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.",
+        "`CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, use `TPZGeoMeshTools::CreateGeoMesh1D(...)` or allocate nodes manually (`gmesh->NodeVec().AllocateNewElement()`) and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.",
     ],
     "TPZLinearAnalysis": [
-        "To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` (signature `void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)`) and `TPZManVector<REAL, 3> errors(3, 0.); an.PostProcessError(errors, false);` (`ComputeErrors` does NOT exist).",
+        "Inherits from `TPZAnalysis` (so these real methods are available on `TPZLinearAnalysis` even though declared in `TPZAnalysis.h`): `SetExact(std::function<void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)> exact, int pOrder)`, `PostProcessError(TPZVec<REAL> &errors, bool store_error = true, std::ostream &out = std::cout)`, `SetStructuralMatrix`, `SetSolver`, `Assemble`, `Solve`, `Run`, `Solution`.",
+        "To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and `TPZManVector<REAL, 3> errors(3, 0.); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist).",
+    ],
+    "TPZMatPoisson": [
+        "Inherits `SetForcingFunction`, `CreateBC` from `TPZMaterialT`/`TPZMatBase` and `SetExactSol` from `TPZMatErrorSingleSpace<STATE>`; exact errors are computed via `TPZLinearAnalysis::SetExact(...)` + `an.PostProcessError(errors, false)`.",
+    ],
+    "TPZDarcyFlow": [
+        "Always call `mat->SetConstantPermeability(k);` in H1 Darcy. Inherits `SetForcingFunction` and `CreateBC` from `TPZMatBase`; exact errors are computed via `TPZLinearAnalysis::SetExact(exactSol, pOrder)` + `an.PostProcessError(errors, false)` (NOT `SetExactSol` or `EvaluateError` on `TPZCompMesh`).",
+    ],
+    "TPZMaterialDataT": [
+        "Inherits all geometry/shape public members from `TPZMaterialData`: `phi` (N×1 shape functions), `dphix` (dim×N derivatives in element axes — note the name is `dphix`, NOT `dphi`! Convert to global XYZ with `TPZAxesTools<REAL>::Axes2XYZ(data.dphix, dphix_xyz, data.axes)`), `divphi`, `curlphi`, `axes`, `jacobian`, `jacinv`, `detjac`, `x`, `normal`, `HSize`.",
+        "Solution members on `TPZMaterialDataT<TVar>`: `sol` (`sol[0][0]` for 1st scalar solution), `dsol` (`dsol[0](d, 0)` for derivative d of 1st solution), `divsol`, `curlsol`.",
+    ],
+    "TPZH1ApproxCreator": [
+        "MUST call `h1Creator.SetProbType(ProblemType::EDarcy);` (for scalar H1 problems like Poisson/Darcy) or `ProblemType::EElastic` BEFORE `CreateClassicH1ApproximationSpace()` or `CreateApproximationSpace()`; omitting `SetProbType` aborts at runtime with `DebugStop(\"You have to set a proper problem type!\")`.",
+        "Also call `h1Creator.SetDefaultOrder(pOrder);`, `h1Creator.InsertMaterialObject(mat);`, `h1Creator.InsertMaterialObject(bc);`, and `TPZCompMesh *cmesh = h1Creator.CreateClassicH1ApproximationSpace();` for a standard single-space H1 mesh.",
+    ],
+    "TPZHCurlProjection": [
+        "The target function passed to `SetForcingFunction([](const TPZVec<REAL> &x, TPZVec<STATE> &res) { ... }, pOrder)` receives `res` sized to `fDim + fCurlDim` (**3 entries in 2D**: `res[0], res[1]` = 2D vector field and `res[2]` = scalar z-curl; **6 entries in 3D**: `res[0..2]` = field and `res[3..5]` = 3D curl). Do NOT access beyond `res.size()-1`, and always call `SetAllCreateFunctionsHCurl()` + `AutoBuild()`.",
+    ],
+    "TPZGeoElSide": [
+        "`Element()` takes **0 arguments**: write `TPZGeoEl *el = side.Element();` (NEVER `side.Element(gmesh)`!).",
+        "To iterate over all geometric neighbors of `(gel, side)`: `TPZGeoElSide start(gel, side); TPZGeoElSide neigh = start.Neighbour(); while (neigh != start) { TPZGeoEl *nel = neigh.Element(); int nside = neigh.Side(); neigh = neigh.Neighbour(); }`.",
+    ],
+    "TPZEquationFilter": [
+        "`TPZStructMatrix` is an **abstract** base class — NEVER declare `TPZStructMatrix strmat(cmesh);`. Instantiate a concrete matrix such as `TPZSkylineStructMatrix<STATE> strmat(cmesh);` or `TPZSpStructMatrix<STATE> strmat(cmesh);` and configure `TPZEquationFilter filter(cmesh->NEquations()); filter.SetActiveEquations(activeEqs); strmat.EquationFilter() = filter;`.",
+    ],
+    "TPZStructMatrix": [
+        "Abstract base class — NEVER instantiate `TPZStructMatrix` directly. Use concrete subclasses: `TPZSkylineStructMatrix<STATE>` (symmetric), `TPZSkylineNSymStructMatrix<STATE>` (non-symmetric), `TPZSpStructMatrix<STATE>` (general sparse), or `TPZSSpStructMatrix<STATE>` (symmetric sparse).",
+    ],
+    "TPZVTKGeoMesh": [
+        "Exports a `TPZGeoMesh *` (geometric mesh) to VTK: `std::ofstream out(\"gmesh.vtk\"); TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out, true);`.",
+        "NEVER pass a `TPZGeoMesh *` to `TPZVTKGenerator` (`TPZVTKGenerator` is only for `TPZCompMesh *` solutions).",
     ],
 }
 

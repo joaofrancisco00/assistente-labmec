@@ -1839,6 +1839,39 @@ class TestProsaVsCodigoNaValidacao(unittest.TestCase):
         )
         self.assertEqual(aridade, [])
 
+    def test_corrigir_include_chutado_pelo_nome_da_classe(self):
+        codigo = '```cpp\n#include "TPZFMatrix.h"\nint x = 0;\n```\n'
+        novo, corr = pipeline.correction._corrigir_includes_automaticamente(
+            codigo,
+            class_header_index={"TPZFMatrix": "Matrix/pzfmatrix.h"},
+            collisions={},
+            headers_whitelist={"pzfmatrix.h"},
+        )
+        self.assertIn('#include "pzfmatrix.h"', novo)
+        self.assertNotIn("TPZFMatrix.h", novo)
+        self.assertTrue(any("pzfmatrix.h" in c for c in corr))
+
+    def test_ler_vtk_malha_geometrica_sem_point_data(self):
+        import tempfile
+
+        from pipeline.execucao import _ler_vtk
+
+        conteudo = (
+            "# vtk DataFile Version 3.0\n"
+            "TPZGeoMesh VTK Visualization\n"
+            "ASCII\n\n"
+            "DATASET UNSTRUCTURED_GRID\n"
+            "POINTS 14 float\n"
+            "0 0 0\n"
+            "CELL_DATA 6\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            arq = Path(tmp) / "gmesh.vtk"
+            arq.write_text(conteudo, encoding="utf-8")
+            info = _ler_vtk(arq)
+        self.assertEqual(info["pontos"], 14)
+        self.assertEqual(info["campos"], {})
+
 
 if __name__ == "__main__":
     unittest.main()

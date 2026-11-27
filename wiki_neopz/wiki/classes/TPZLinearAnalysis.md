@@ -26,4 +26,5 @@ Public methods (exact declarations from the header):
 - `void Read(TPZStream &buf, void *context) override`
 
 Does NOT exist (common mistakes):
-- To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` (signature `void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)`) and `TPZManVector<REAL, 3> errors(3, 0.); an.PostProcessError(errors, false);` (`ComputeErrors` does NOT exist).
+- Inherits from `TPZAnalysis` (so these real methods are available on `TPZLinearAnalysis` even though declared in `TPZAnalysis.h`): `SetExact(std::function<void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)> exact, int pOrder)`, `PostProcessError(TPZVec<REAL> &errors, bool store_error = true, std::ostream &out = std::cout)`, `SetStructuralMatrix`, `SetSolver`, `Assemble`, `Solve`, `Run`, `Solution`.
+- To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and `TPZManVector<REAL, 3> errors(3, 0.); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist).

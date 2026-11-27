@@ -121,7 +121,10 @@ INCLUDES_LIXO_CONHECIDOS = {"neopz.h", "pz.h", "pzc.h"}
 # alimenta os `garantidos`, o boost e os cards da wiki em _recuperar_contexto.
 MAPA_INTENCAO_CLASSE = {
     r"vtk|paraview":            ["TPZVTKGenerator", "TPZLinearAnalysis"],
-    r"refine|refinement|refin": ["TPZCheckGeom", "TPZGenSpecialGrid"],
+    r"geometric.*mesh.*(vtk|paraview)|(vtk|paraview).*geometric|malha.*geom[ée]trica.*(vtk|paraview)|printgmeshvtk|export.*geomesh": [
+        "TPZVTKGeoMesh",
+    ],
+    r"refine|refinement|refin": ["TPZCheckGeom", "TPZGenSpecialGrid", "TPZGeoEl"],
     r"condens|schur":           ["TPZCompMeshTools", "TPZCondensedCompEl", "TPZMatRed"],
     r"elastic|elasticity|elast": ["TPZElasticity2D", "TPZElasticity3D"],
     r"neumann":                 ["TPZMatLoadCasesBC"],
@@ -129,6 +132,7 @@ MAPA_INTENCAO_CLASSE = {
     r"gengrid|structured grid": ["TPZGenGrid2D"],
     r"h\(div\)|hdiv":           ["TPZCompMesh", "TPZNullMaterial", "TPZCompElHDiv"],
     r"approx.*creator|hdiv.*creator": ["TPZHDivApproxCreator"],
+    r"h1.*creator|tpzh1approxcreator": ["TPZH1ApproxCreator", "TPZApproxCreator"],
     r"\bh1\b.*darcy|darcy.*\bh1\b": ["TPZDarcyFlow"],
     r"mixed.*darcy|darcy.*mixed":   ["TPZMixedDarcyFlow"],
     r"adds?\b.*\bnodes?\b|create.*node|manual.*mesh|mesh.*manual": [
@@ -137,7 +141,7 @@ MAPA_INTENCAO_CLASSE = {
     r"poisson|laplac": ["TPZMatPoisson", "TPZGeoMeshTools"],
     r"h\(?curl\)?|curl": ["TPZCompElHCurl", "TPZHCurlProjection", "TPZCompMesh"],
     r"l2.*error|exact.*sol|evaluate.*error|postprocesserror|erro.*l2|solu[çc][ãa]o.*exata": [
-        "TPZLinearAnalysis", "TPZMatErrorSingleSpace", "TPZMatPoisson",
+        "TPZLinearAnalysis", "TPZAnalysis", "TPZMatErrorSingleSpace", "TPZMatPoisson",
     ],
     r"p[- ]?refin|polynomial.*order|ordem.*polinomial|setdefaultorder|prefine": [
         "TPZInterpolationSpace", "TPZCompEl", "TPZCompMesh",
@@ -145,6 +149,13 @@ MAPA_INTENCAO_CLASSE = {
     r"dirichlet|robin|boundary.*condition|condi[çc][ãa]o.*contorno|forcingfunctionbc": [
         "TPZBndCondT", "TPZBndCond",
     ],
+    r"equation.?filter|active.?equation|tpzequationfilter": [
+        "TPZEquationFilter", "TPZSkylineStructMatrix", "TPZStructMatrix",
+    ],
+    r"custom.*material|material.*custom|tpzmatbase|\bcontribute\b": [
+        "TPZMatBase", "TPZMaterialDataT", "TPZMaterialData",
+    ],
+    r"neighbou?r|vizinho|geoelside": ["TPZGeoElSide", "TPZGeoEl"],
 }
 
 HEADERS_SISTEMA = {"math.h", "stdio.h", "stdlib.h", "string.h", "assert.h",
