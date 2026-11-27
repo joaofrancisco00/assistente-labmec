@@ -22,15 +22,16 @@
   (the index now also records TPZ* template arguments of the bases, e.g. the `Interfaces...` pack of `TPZMatBase`)
 - Reindex the wiki after editing `wiki_neopz/wiki/**`: `uv run indexer_wiki.py`
   (rebuilds only the `neopz_wiki` collection of `banco_chroma_develop/`).
-- Benchmark, fully local and without spending Gemini quota:
-  `env -u GOOGLE_API_KEY LLM_CACHE=1 uv run eval_benchmark.py`
-  (`--agente` for the agent mode, `--grupo com_receita|sem_receita`, `--casos a,b`,
+- Benchmark, fully local and without spending API quota:
+  `USAR_LOCAL=1 LLM_CACHE=1 uv run evals/eval_benchmark.py`
+  (`--agente` for the agent mode, `--grupo com_receita|sem_receita|sondagem`, `--casos a,b`,
   `--executar` to also link and run the complete programs).
+  Broader 60-case diagnostic suite: `LLM_CACHE=1 uv run --env-file .env evals/eval_diagnostico_amplo.py --executar`.
   Retrieval is exact and deterministic (`pipeline/banco.py` replaces Chroma's approximate
   HNSW search), so the same question always yields the same prompt and hits the cache.
 - Slow determinism test (loads the index in 2 processes):
   `TESTE_DETERMINISMO=1 uv run python -m unittest tests.test_banco`
-- RAG vs agent on one question: `uv run compare_agente_rag.py "<question>" "<suffix>"`
+- RAG vs agent on one question: `uv run evals/compare_agente_rag.py "<question>" "<suffix>"`
 
 ## Conventions
 

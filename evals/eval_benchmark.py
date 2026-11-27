@@ -3,10 +3,10 @@ Eval automático do assistente — roda as perguntas-benchmark REAIS (LLM +
 retrieval de verdade) e verifica propriedades esperadas de cada resposta.
 
 Uso:
-    uv run eval_benchmark.py                        # todos os casos, pipeline RAG
-    uv run eval_benchmark.py --agente               # mesmos casos, modo agente
-    uv run eval_benchmark.py --grupo sem_receita    # só casos sem receita em flows/
-    uv run eval_benchmark.py --casos snippet_vtk,espaco_hdiv
+    uv run evals/eval_benchmark.py                        # todos os casos, pipeline RAG
+    uv run evals/eval_benchmark.py --agente               # mesmos casos, modo agente
+    uv run evals/eval_benchmark.py --grupo sem_receita    # só casos sem receita em flows/
+    uv run evals/eval_benchmark.py --casos snippet_vtk,espaco_hdiv
 
 Quando rodar: antes e depois de mexer em prompt, receitas, índice, whitelists
 ou modelo — é a trava contra regressão silenciosa. Os casos "com receita" têm
@@ -25,6 +25,8 @@ import re
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pipeline import (
     gerar_codigo,

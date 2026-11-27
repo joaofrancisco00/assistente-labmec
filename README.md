@@ -123,7 +123,7 @@ Toda resposta vem com um selo no rodapé:
 | `header_index/` | Tabela determinística para o corretor automático de `#include` |
 | `banco_chroma_develop/` | Índice vetorial + whitelists (gerado; fora do git) |
 | `base_de_dados/neopz/` | Código do NeoPZ (submodule pinado em `852a5116c`) |
-| `eval_benchmark.py` | Benchmark automático de qualidade (13 perguntas; RAG ou agente) |
+| `evals/` | Benchmarks e diagnósticos (`eval_benchmark.py`, `eval_diagnostico_amplo.py`, `compare_agente_rag.py`, testes de prosa e snippets) |
 | `logs/` | Logs de interações e resultados de benchmark |
 | `tests/` | Testes de regressão (`python3 -m unittest discover -s tests`) |
 
@@ -155,11 +155,13 @@ na whitelist.
 Antes e depois de mudar prompt, receitas ou índice, rode:
 
 ```bash
-uv run eval_benchmark.py                        # 12 casos, pipeline RAG (~20 min local)
-uv run eval_benchmark.py --agente               # mesmos casos, modo agente
-uv run eval_benchmark.py --grupo sem_receita    # só os casos sem receita
-uv run eval_benchmark.py --casos snippet_vtk    # casos específicos (poupa a cota do Gemini)
-uv run eval_benchmark.py --executar             # também executa os programas completos
+uv run evals/eval_benchmark.py                        # 18 casos padrão, pipeline RAG
+uv run evals/eval_benchmark.py --agente               # mesmos casos, modo agente
+uv run evals/eval_benchmark.py --grupo sem_receita    # só os casos sem receita
+uv run evals/eval_benchmark.py --grupo sondagem       # 11 casos difíceis de generalização
+uv run evals/eval_benchmark.py --casos snippet_vtk    # casos específicos
+uv run evals/eval_benchmark.py --executar             # também executa os programas completos
+uv run evals/eval_diagnostico_amplo.py --executar     # bateria ampla de 60 casos (10 categorias)
 ```
 
 Acusa regressão silenciosa se a nota cair. O placar sai separado em dois
@@ -174,7 +176,7 @@ semânticas, selo do rodapé), rode com o **cache do LLM** para não gastar a
 cota do Gemini nem esperar o modelo local:
 
 ```bash
-LLM_CACHE=1 uv run eval_benchmark.py
+LLM_CACHE=1 uv run evals/eval_benchmark.py
 ```
 
 As respostas ficam em `.cache/llm_cache.sqlite`, indexadas pelo prompt exato e

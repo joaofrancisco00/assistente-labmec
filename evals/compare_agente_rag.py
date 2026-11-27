@@ -3,12 +3,14 @@ Compara o pipeline RAG classico (gerar_codigo) com o Agente Autonomo
 (gerar_codigo_agente) para uma mesma pergunta, usando o mesmo LLM.
 
 Uso:
-    set -a; source .env; set +a; uv run compare_agente_rag.py
+    uv run --env-file .env evals/compare_agente_rag.py
 """
 import json
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pipeline import gerar_codigo
 from pipeline.agent import gerar_codigo_agente
