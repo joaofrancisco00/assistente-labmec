@@ -162,13 +162,13 @@ _NOTAS_CARDS = {
     ],
     "TPZLinearAnalysis": [
         "Inherits from `TPZAnalysis` (so these real methods are available on `TPZLinearAnalysis` even though declared in `TPZAnalysis.h`): `SetExact(std::function<void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)> exact, int pOrder)`, `PostProcessError(TPZVec<REAL> &errors, bool store_error = true, std::ostream &out = std::cout)`, `SetStructuralMatrix`, `SetSolver`, `Assemble`, `Solve`, `Run`, `Solution`.",
-        "To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and `TPZManVector<REAL, 3> errors(3, 0.); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist).",
+        "To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and **pre-allocate `errors` with size 3**: `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist). **CRITICAL:** passing an empty `TPZVec<REAL> errors;` crashes at runtime with `DebugStop` (`nerrors 3 true_error.NElements 0`).",
     ],
     "TPZMatPoisson": [
-        "Inherits `SetForcingFunction`, `CreateBC` from `TPZMaterialT`/`TPZMatBase` and `SetExactSol` from `TPZMatErrorSingleSpace<STATE>`; exact errors are computed via `TPZLinearAnalysis::SetExact(...)` + `an.PostProcessError(errors, false)`.",
+        "Inherits `SetForcingFunction`, `CreateBC` from `TPZMaterialT`/`TPZMatBase` and `SetExactSol` from `TPZMatErrorSingleSpace<STATE>`; exact errors are computed via `TPZLinearAnalysis::SetExact(...)` + `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (always pre-allocate `errors` with size 3).",
     ],
     "TPZDarcyFlow": [
-        "Always call `mat->SetConstantPermeability(k);` in H1 Darcy. Inherits `SetForcingFunction` and `CreateBC` from `TPZMatBase`; exact errors are computed via `TPZLinearAnalysis::SetExact(exactSol, pOrder)` + `an.PostProcessError(errors, false)` (NOT `SetExactSol` or `EvaluateError` on `TPZCompMesh`).",
+        "Always call `mat->SetConstantPermeability(k);` in H1 Darcy. Inherits `SetForcingFunction` and `CreateBC` from `TPZMatBase`; exact errors are computed via `TPZLinearAnalysis::SetExact(exactSol, pOrder)` + `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (**always** pre-allocate `errors` with size 3 — an empty `TPZVec<REAL> errors;` triggers `DebugStop`; do NOT call `EvaluateError` directly on `TPZCompMesh`).",
     ],
     "TPZMaterialDataT": [
         "Inherits all geometry/shape public members from `TPZMaterialData`: `phi` (N×1 shape functions), `dphix` (dim×N derivatives in element axes — note the name is `dphix`, NOT `dphi`! Convert to global XYZ with `TPZAxesTools<REAL>::Axes2XYZ(data.dphix, dphix_xyz, data.axes)`), `divphi`, `curlphi`, `axes`, `jacobian`, `jacinv`, `detjac`, `x`, `normal`, `HSize`.",

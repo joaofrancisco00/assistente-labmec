@@ -27,4 +27,4 @@ Public methods (exact declarations from the header):
 
 Does NOT exist (common mistakes):
 - Inherits from `TPZAnalysis` (so these real methods are available on `TPZLinearAnalysis` even though declared in `TPZAnalysis.h`): `SetExact(std::function<void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)> exact, int pOrder)`, `PostProcessError(TPZVec<REAL> &errors, bool store_error = true, std::ostream &out = std::cout)`, `SetStructuralMatrix`, `SetSolver`, `Assemble`, `Solve`, `Run`, `Solution`.
-- To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and `TPZManVector<REAL, 3> errors(3, 0.); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist).
+- To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and **pre-allocate `errors` with size 3**: `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist). **CRITICAL:** passing an empty `TPZVec<REAL> errors;` crashes at runtime with `DebugStop` (`nerrors 3 true_error.NElements 0`).

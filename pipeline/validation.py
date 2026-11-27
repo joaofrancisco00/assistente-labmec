@@ -45,14 +45,20 @@ def _classe_negada_em_prosa(classe: str, resposta: str, pergunta: str = None) ->
             return True
     return False
 
+_INLINE_BACKTICK_RE = re.compile(r"`[^`\n]+`")
+
+
 def _resposta_contem_codigo(resposta: str) -> bool:
     if "```" in resposta:
         return True
-    if re.search(r'#include\s*[<"]', resposta):
+    # Sem bloco fenced, citações em crase inline na prosa (ex.: `#include "..."`,
+    # `TPZDarcyFlow(int id, int dim)`) são documentação em Markdown, não código.
+    sem_inline = _INLINE_BACKTICK_RE.sub(" ", resposta)
+    if re.search(r'#include\s*[<"]', sem_inline):
         return True
-    if re.search(r'\bnew\s+TPZ\w+', resposta):
+    if re.search(r'\bnew\s+TPZ\w+', sem_inline):
         return True
-    return bool(re.search(r'\bTPZ\w+\s*[\*&]?\s*\w+\s*[=;(]', resposta))
+    return bool(re.search(r'\bTPZ\w+\s*[\*&]?\s*\w+\s*[=;(]', sem_inline))
 
 def _validar_codigo(codigo: str, whitelist: set) -> list:
     if not whitelist:

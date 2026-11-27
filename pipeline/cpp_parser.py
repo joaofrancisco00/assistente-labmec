@@ -180,6 +180,9 @@ def _parse_arity(args_str: str) -> tuple[int, int]:
         
     return total_args - defaults, total_args
 
+_PREFIXO_EXPRESSAO_RE = re.compile(r'\b(?:return|new|delete|throw|case|else)\s+$')
+
+
 def _extract_method_names(content: str) -> list[dict]:
     """Extrai nomes e assinaturas de métodos (declarações puras + definidas inline no header),
     com parênteses de parâmetros corretamente balanceados (ver _scan_matching_paren)."""
@@ -187,6 +190,10 @@ def _extract_method_names(content: str) -> list[dict]:
     for m in _METHOD_NAME_START_RE.finditer(content):
         name = m.group(1).strip()
         if not name or name in _METHOD_BLACKLIST or name[0].isdigit():
+            continue
+        # Ignora chamadas dentro de corpos inline (ex.: `return new TPZFoo(*this);`)
+        prefixo_antes_nome = content[m.start():m.start(1)]
+        if _PREFIXO_EXPRESSAO_RE.search(prefixo_antes_nome):
             continue
         paren_open = m.end() - 1  # último char do match é sempre o '(' literal
         paren_close = _scan_matching_paren(content, paren_open)

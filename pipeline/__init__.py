@@ -313,10 +313,13 @@ def _verificar_resposta(
             m["name"] for info in classes_usuario.values() for m in info["metodos"]}
         cmi = dict(class_methods_index or {})
         for nome, info in classes_usuario.items():
+            # Construtores de classes definidas pelo próprio usuário (ex.: com
+            # lista de inicializadores `: TBase(id)` ou cópia implícita) são
+            # validados pelo g++, não por heurística de aridade sobre o texto.
             cmi[nome] = {m["name"]: {"min_args": m["min_args"],
                                      "max_args": m["max_args"],
                                      "sigs": list(m.get("sigs", []))}
-                         for m in info["metodos"]}
+                         for m in info["metodos"] if m["name"] != nome}
         heranca_metodos = dict(inheritance_index or {})
         for nome, info in classes_usuario.items():
             heranca_metodos[nome] = info["bases"]
@@ -709,31 +712,34 @@ def gerar_codigo(
         if tentativa == 1:
             tempos_tentativa["recuperacao_s"] = t_recuperacao
         diagnosticos.append({
-            "tentativa":          tentativa,
-            "valido":             v["valido"],
-            "alucinacoes":        sorted(v["alucinacoes"] or []),
-            "includes_errados":   v["includes"] or [],
-            "metodos_suspeitos":  [list(m) for m in (v["metodos_suspeitos"] or [])],
-            "erros_aridade":      v["erros_aridade"] or [],
-            "erros_semanticos":   v["erros_semanticos"] or [],
-            "enums_invalidos":    v["enums_invalidos"] or [],
-            "erros_compilacao":   (v["compilacao"]["erros"] or [])[:10],
-            "erro_execucao":      erro_execucao,
+            "tentativa":           tentativa,
+            "valido":              v["valido"],
+            "alucinacoes":         sorted(v["alucinacoes"] or []),
+            "includes_errados":    v["includes"] or [],
+            "includes_por_classe": dict(v["includes_por_classe"] or {}),
+            "metodos_suspeitos":   [list(m) for m in (v["metodos_suspeitos"] or [])],
+            "erros_aridade":       v["erros_aridade"] or [],
+            "erros_semanticos":    v["erros_semanticos"] or [],
+            "enums_invalidos":     v["enums_invalidos"] or [],
+            "namespaces_faltando": dict(v["namespaces_faltando"] or {}),
+            "erros_compilacao":    (v["compilacao"]["erros"] or [])[:10],
+            "erro_execucao":       erro_execucao,
             "thinking_escalonado": thinking_escalonado,
-            "tempos":             tempos_tentativa,
+            "tempos":              tempos_tentativa,
         })
 
-        _CAMPOS_DIAGNOSTICO = ("alucinacoes", "includes_errados", "metodos_suspeitos",
-                               "erros_aridade", "erros_semanticos", "enums_invalidos",
+        if v["valido"]:
+            return _resultado_de(v, True, fontes, tentativa, llm, diagnosticos)
+
+        _CAMPOS_DIAGNOSTICO = ("alucinacoes", "includes_errados", "includes_por_classe",
+                               "metodos_suspeitos", "erros_aridade", "erros_semanticos",
+                               "enums_invalidos", "namespaces_faltando",
                                "erros_compilacao", "erro_execucao")
         if (tentativa > 1
                 and all(diagnosticos[-1][c] == diagnosticos[-2][c]
                         for c in _CAMPOS_DIAGNOSTICO)):
             print("  ⚠️  Diagnóstico idêntico ao anterior — abortando retry.")
             break
-
-        if v["valido"]:
-            return _resultado_de(v, True, fontes, tentativa, llm, diagnosticos)
 
         if nomes_ok:
             nota = 2 if v["compilacao"]["status"] == "ok" else 1

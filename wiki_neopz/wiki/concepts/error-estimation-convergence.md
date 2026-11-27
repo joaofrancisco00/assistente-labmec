@@ -35,6 +35,8 @@ auto exactSol = [](const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> 
 };
 
 an.SetExact(exactSol, pOrder);
+// CRITICAL: errors MUST be pre-allocated with size 3 (NOT `TPZVec<REAL> errors;`!),
+// otherwise TPZCompMesh::EvaluateError aborts with DebugStop (`nerrors 3 true_error.NElements 0`).
 TPZManVector<REAL, 3> errors(3, 0.0);
 an.PostProcessError(errors, /*store_error=*/false);
 // errors[0] = H1 / energy norm, errors[1] = L2 norm, errors[2] = H1 seminorm

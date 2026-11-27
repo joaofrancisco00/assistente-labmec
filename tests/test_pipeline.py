@@ -1977,5 +1977,130 @@ class TestEscalonamentoRetry(unittest.TestCase):
         mock_ag.assert_called_once()
 
 
+class TestPolimentoValidacaoERetrieval(unittest.TestCase):
+    def test_tentativa_2_valida_nao_e_abortada_por_diagnostico_identico(self):
+        # Regressão: T1 falhava só por includes_por_classe; T2 corrigia e
+        # ficava valido=True, mas o abort de diagnóstico idêntico rodava ANTES
+        # de `if v["valido"]` e descartava a resposta aprovada.
+        respostas = iter([
+            "```cpp\nTPZGeoMesh g;\n```",
+            '```cpp\n#include "pzgmesh.h"\nTPZGeoMesh g;\n```',
+        ])
+
+        class _LLMSequencial:
+            model = "fake"
+
+            def invoke(self, _prompt):
+                return next(respostas)
+
+        ctx = pipeline.PipelineContext(
+            llm=_LLMSequencial(),
+            headers_db=MockDB(),
+            examples_db=MockDB(),
+            wiki_db=MockDB(),
+            whitelist={"TPZGeoMesh"},
+            headers_whitelist={"pzgmesh.h"},
+            methods_whitelist=set(),
+            class_header_index={"TPZGeoMesh": "Mesh/pzgmesh.h"},
+            class_methods_index={},
+            collisions={},
+            renames={},
+            legacy_classes=set(),
+            system_base="sys",
+        )
+        # Simula includes_por_classe na T1 sem auto-correção de include
+        with patch.object(pipeline, "_corrigir_includes_automaticamente",
+                          side_effect=lambda resp, *a, **kw: (resp, [])), \
+             patch.object(pipeline, "_compilar_codigo",
+                          return_value={"status": "ok", "erros": [], "ignorados": 0}), \
+             redirect_stdout(io.StringIO()):
+            r = pipeline.gerar_codigo("Create a TPZGeoMesh snippet", ctx)
+
+        self.assertTrue(r["valido"])
+        self.assertEqual(r["tentativas"], 2)
+        self.assertTrue(r["diagnosticos"][0]["includes_por_classe"])
+        self.assertEqual(r["diagnosticos"][1]["includes_por_classe"], {})
+
+    def test_prosa_markdown_com_include_em_crase_inline_nao_e_tratada_como_codigo(self):
+        prosa = (
+            "## TPZDarcyFlow\n"
+            '**Header:** `#include "DarcyFlow/TPZDarcyFlow.h"`\n'
+            "**Constructor:** `TPZDarcyFlow(int id, int dim)`\n"
+            "Uses `TPZCompMesh` and `TPZMultiphysicsCompMesh`.\n"
+        )
+        self.assertFalse(pipeline._resposta_contem_codigo(prosa))
+        # C++ cru sem crases (como nos testes) continua sendo reconhecido como código
+        self.assertTrue(pipeline._resposta_contem_codigo('#include "pzgmesh.h"\nTPZGeoMesh g;\n'))
+
+    def test_material_customizado_com_new_material_copy_ctor_sem_falso_erro_aridade(self):
+        codigo = (
+            "```cpp\n"
+            '#include "TPZMatBase.h"\n'
+            "class TPZReactionDiffusionMat : public TPZMatBase<STATE> {\n"
+            "    int fDim;\n"
+            "public:\n"
+            "    TPZReactionDiffusionMat(int id, int dim, STATE k, STATE f)\n"
+            "        : TPZMatBase<STATE>(id), fDim(dim) {}\n"
+            "    TPZMaterial *NewMaterial() const override {\n"
+            "        return new TPZReactionDiffusionMat(*this);\n"
+            "    }\n"
+            "};\n"
+            "int main() {\n"
+            "    auto *mat = new TPZReactionDiffusionMat(1, 2, 1.0, 1.0);\n"
+            "    return 0;\n"
+            "}\n"
+            "```\n"
+        )
+        # _extract_method_names não deve confundir `return new TPZReactionDiffusionMat(*this);`
+        definidas = pipeline.cpp_parser.find_defined_tpz_classes(codigo)
+        nomes_metodos = [m["name"] for m in definidas["TPZReactionDiffusionMat"]["metodos"]]
+        self.assertNotIn("TPZReactionDiffusionMat", nomes_metodos)
+
+        v = pipeline._verificar_resposta(
+            codigo,
+            whitelist={"TPZMatBase", "TPZMaterial"},
+            headers_whitelist={"TPZMatBase.h"},
+            methods_whitelist={"NewMaterial"},
+            class_header_index={"TPZMatBase": "Material/TPZMatBase.h"},
+            class_methods_index={"TPZMatBase": {"TPZMatBase": {"min_args": 1, "max_args": 1}}},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="Write a custom reaction-diffusion material inheriting from TPZMatBase.",
+        )
+        self.assertEqual(v["erros_aridade"], [])
+        self.assertEqual(v["alucinacoes"], [])
+
+    def test_vtk_multiturno_aciona_e_prioriza_tpzvtkgeomesh(self):
+        from langchain_core.documents import Document
+
+        consulta = (
+            "Write a short snippet creating a 2D geometric mesh (TPZGeoMesh TPZGeoMeshTools)\n"
+            "Now refine it uniformly twice and export to VTK."
+        )
+        intencao = pipeline.retrieval._classes_por_intencao(consulta)
+        self.assertIn("TPZVTKGeoMesh", intencao)
+
+        todas = pipeline.find_tpz_classes_in_code(consulta) | intencao
+        ordenadas = pipeline.retrieval._ordenar_classes_consulta(consulta, todas)
+        self.assertEqual(ordenadas[0], "TPZVTKGeoMesh")
+
+        # _buscar_cards não deve desperdiçar vagas com classes sem card
+        card_vtk = Document(
+            page_content="# TPZVTKGeoMesh",
+            metadata={"tipo": "doc_card", "source": "wiki/classes/TPZVTKGeoMesh.md"},
+        )
+
+        class _WikiSoComVtk:
+            def similarity_search(self, query, k=5, filter=None):
+                return [card_vtk] if query == "TPZVTKGeoMesh" else []
+
+        cards = pipeline.retrieval._buscar_cards(
+            _WikiSoComVtk(),
+            ["TPZSemCard1", "TPZSemCard2", "TPZSemCard3", "TPZVTKGeoMesh"],
+            limite=3,
+        )
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0].metadata["source"], "wiki/classes/TPZVTKGeoMesh.md")
+
+
 if __name__ == "__main__":
     unittest.main()

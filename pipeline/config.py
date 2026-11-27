@@ -121,7 +121,7 @@ INCLUDES_LIXO_CONHECIDOS = {"neopz.h", "pz.h", "pzc.h"}
 # alimenta os `garantidos`, o boost e os cards da wiki em _recuperar_contexto.
 MAPA_INTENCAO_CLASSE = {
     r"vtk|paraview":            ["TPZVTKGenerator", "TPZLinearAnalysis"],
-    r"geometric.*mesh.*(vtk|paraview)|(vtk|paraview).*geometric|malha.*geom[ée]trica.*(vtk|paraview)|printgmeshvtk|export.*geomesh": [
+    r"(?:geometric.*mesh|malha.*geom[ée]trica|tpzgeomesh|gmesh).*(?:vtk|paraview)|(?:vtk|paraview).*(?:geometric|malha.*geom[ée]trica|tpzgeomesh|gmesh)|printgmeshvtk|export.*geomesh": [
         "TPZVTKGeoMesh",
     ],
     r"refine|refinement|refin": ["TPZCheckGeom", "TPZGenSpecialGrid", "TPZGeoEl"],

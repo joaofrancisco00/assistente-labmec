@@ -129,14 +129,18 @@ def _boost_por_classe(docs: list, classes_citadas: set, metadata_key: str) -> li
             resto.append(doc)
     return boost + resto
 
-def _buscar_declaracoes_por_classe(headers_db, pergunta: str, classes: set, limite: int) -> list:
+def _buscar_declaracoes_por_classe(headers_db, pergunta: str, classes, limite: int) -> list:
     docs = []
-    for classe in sorted(classes)[:limite]:
+    lista = classes if isinstance(classes, list) else sorted(classes)
+    for classe in lista:
+        if len(docs) >= limite:
+            break
         try:
             hits = headers_db.similarity_search(pergunta, k=1, filter={"classe": classe})
         except Exception:
             hits = []
-        docs.extend(hits)
+        if hits:
+            docs.extend(hits[:limite - len(docs)])
     return docs
 
 def _buscar_declaracoes_por_nome(headers_db, nomes: set, limite: int) -> list:
@@ -164,13 +168,16 @@ def _card_e_da_classe(doc, classe: str) -> bool:
     return classe in usadas
 
 
-def _buscar_cards(wiki_db, classes_citadas: set, limite: int = K_WIKI) -> list:
+def _buscar_cards(wiki_db, classes_citadas, limite: int = K_WIKI) -> list:
     """Cards de API (tipo 'doc_card') garantidos quando a pergunta cita a
     classe pelo nome — o equivalente wiki dos `garantidos` dos headers. O hit
     só é aceito se o próprio card for da classe pedida, filtrando falsos
     positivos da busca por similaridade. Não contam no K_WIKI."""
     docs = []
-    for classe in sorted(classes_citadas)[:limite]:
+    lista = classes_citadas if isinstance(classes_citadas, list) else sorted(classes_citadas)
+    for classe in lista:
+        if len(docs) >= limite:
+            break
         try:
             hits = wiki_db.similarity_search(classe, k=5, filter={"tipo": "doc_card"})
         except Exception:
@@ -183,19 +190,37 @@ def _buscar_cards(wiki_db, classes_citadas: set, limite: int = K_WIKI) -> list:
 def _classes_por_intencao(pergunta: str) -> set:
     """Classes sugeridas pela intenção da pergunta (MAPA_INTENCAO_CLASSE) —
     cobre o caso em que o usuário pede 'export to vtk' sem citar
-    TPZVTKGenerator pelo nome."""
+    TPZVTKGenerator pelo nome (inclusive em consultas multi-turno separadas por \\n)."""
     classes = set()
     for kw, lista in MAPA_INTENCAO_CLASSE.items():
-        if re.search(rf"\b(?:{kw})", pergunta, re.IGNORECASE):
+        if re.search(rf"\b(?:{kw})", pergunta, re.IGNORECASE | re.DOTALL):
             classes.update(lista)
     return classes
+
+def _ordenar_classes_consulta(pergunta: str, classes_citadas: set) -> list:
+    """Ordena classes para busca de headers/cards dando prioridade às classes
+    da mensagem ATUAL em conversas multi-turno (última linha de `pergunta`) e a
+    `TPZVTKGeoMesh` quando a consulta combina malha geométrica + VTK."""
+    if not classes_citadas:
+        return []
+    prioritarias = set()
+    if "\n" in pergunta:
+        turno_atual = pergunta.rsplit("\n", 1)[-1]
+        prioritarias = (find_tpz_classes_in_code(turno_atual) | _classes_por_intencao(turno_atual)) & classes_citadas
+    if "TPZVTKGeoMesh" in classes_citadas:
+        prioritarias.add("TPZVTKGeoMesh")
+    # Garante determinismo total e coloca TPZVTKGeoMesh antes de TPZVTKGenerator quando aplicável
+    prio_ordenadas = sorted(prioritarias, key=lambda c: (0 if c == "TPZVTKGeoMesh" else 1, c))
+    resto = sorted(classes_citadas - prioritarias)
+    return prio_ordenadas + resto
 
 def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
                         explicativa: bool = None) -> tuple:
     classes_citadas = find_tpz_classes_in_code(pergunta)
     classes_citadas |= _classes_por_intencao(pergunta)
+    classes_ordenadas = _ordenar_classes_consulta(pergunta, classes_citadas)
 
-    garantidos = _buscar_declaracoes_por_classe(headers_db, pergunta, classes_citadas, limite=K_HEADERS)
+    garantidos = _buscar_declaracoes_por_classe(headers_db, pergunta, classes_ordenadas, limite=K_HEADERS)
 
     pool_headers = max(K_HEADERS * EXAMPLE_POOL_MULT, K_HEADERS)
     h_pool = headers_db.max_marginal_relevance_search(
@@ -219,7 +244,7 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
         # Cards das classes citadas pelo nome são garantidos: entram no
         # início e não passam pela reserva de conceitos nem pelo corte de
         # score — fora isso perderiam o rerank para páginas de prosa
-        cards_garantidos = _buscar_cards(wiki_db, classes_citadas)
+        cards_garantidos = _buscar_cards(wiki_db, classes_ordenadas)
         if explicativa is None:
             explicativa = _pergunta_e_explicativa(pergunta)
         w_pool = wiki_db.max_marginal_relevance_search(
