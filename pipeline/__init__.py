@@ -182,6 +182,31 @@ def _roteamento_hibrido_ativo() -> bool:
     return os.environ.get("ROTEAMENTO_HIBRIDO", "1") != "0"
 
 
+def _escalonar_thinking_ativo() -> bool:
+    return os.environ.get("ESCALONAR_THINKING", "1").strip().lower() not in ("0", "false", "no", "nao")
+
+
+def _escalonar_agente_ativo() -> bool:
+    return os.environ.get("ESCALONAR_AGENTE", "0").strip().lower() in ("1", "true", "yes", "sim")
+
+
+def _desabilitar_fast_thinking(llm):
+    """Devolve cópia de ChatOpenAI sem `enable_thinking=False` (ativa raciocínio profundo)."""
+    if type(llm).__name__ != "ChatOpenAI" or not hasattr(llm, "model_copy"):
+        return None
+    extra = getattr(llm, "extra_body", None)
+    if not isinstance(extra, dict):
+        return None
+    ctk = extra.get("chat_template_kwargs")
+    if not isinstance(ctk, dict) or ctk.get("enable_thinking") is not False:
+        return None
+    novo_ctk = {k: v for k, v in ctk.items() if k != "enable_thinking"}
+    novo_extra = {k: v for k, v in extra.items() if k != "chat_template_kwargs"}
+    if novo_ctk:
+        novo_extra["chat_template_kwargs"] = novo_ctk
+    return llm.model_copy(update={"extra_body": novo_extra or None})
+
+
 def _tem_receita_forte(w_docs: list, min_score: float = HYBRID_RECIPE_MIN_SCORE) -> bool:
     return any(
         d.metadata.get("tipo") == "doc_fluxo"
@@ -200,6 +225,12 @@ def _selecionar_llm_tentativa(llm_principal, tentativa: int, explicativa: bool, 
             print(f"  🔀 Roteamento híbrido: usando modelo local ({OLLAMA_MODEL}) na Tentativa 1 "
                   "(pergunta explicativa ou receita forte — poupando cota do Gemini)")
             return local, True
+    if tentativa >= 2 and _escalonar_thinking_ativo():
+        escalonado = _desabilitar_fast_thinking(llm_principal)
+        if escalonado is not None:
+            print(f"  🧠 Escalonamento de retry: ativando raciocínio profundo (thinking=on) "
+                  f"na Tentativa {tentativa}")
+            return escalonado, False
     return llm_principal, False
 
 
@@ -586,6 +617,9 @@ def gerar_codigo(
         llm, roteado_local = _selecionar_llm_tentativa(
             llm_principal, tentativa, eh_explicativa, w_docs
         )
+        thinking_escalonado = (llm is not llm_principal and not roteado_local)
+        if thinking_escalonado:
+            _emitir(on_evento, "status", "🧠 Escalating retry to deep reasoning mode...")
 
         prompt_txt = _montar_prompt(
             pergunta, contexto, system_base, whitelist, headers_whitelist,
@@ -685,6 +719,7 @@ def gerar_codigo(
             "enums_invalidos":    v["enums_invalidos"] or [],
             "erros_compilacao":   (v["compilacao"]["erros"] or [])[:10],
             "erro_execucao":      erro_execucao,
+            "thinking_escalonado": thinking_escalonado,
             "tempos":             tempos_tentativa,
         })
 
@@ -751,12 +786,46 @@ def gerar_codigo(
         _emitir(on_evento, "status", f"↩️ {motivo} — fixing and generating again...")
         print("  ↩️  Corrigindo na próxima tentativa...")
 
+    melhor_resultado = (
+        melhor if melhor is not None
+        else _resultado_de(v, False, fontes, tentativa, llm, diagnosticos)
+    )
     if melhor is not None:
         if melhor["resposta"] != v["resposta"]:
             print("  ↩️  Devolvendo a melhor tentativa (nomes limpos; compilou, se alguma compilou).")
         melhor["tentativas"] = tentativa
-        return melhor
-    return _resultado_de(v, False, fontes, tentativa, llm, diagnosticos)
+
+    if (_escalonar_agente_ativo()
+            and ctx is not None
+            and not eh_explicativa
+            and not _eh_modelo_local(llm_principal)
+            and not getattr(ctx, "_em_escalonamento_agente", False)):
+        print("  🤖 Escalonamento final: acionando o modo Agente após esgotar retries do RAG...")
+        _emitir(on_evento, "status", "🤖 Escalating to Agent mode after RAG retries failed...")
+        from .agent import gerar_codigo_agente
+        ctx._em_escalonamento_agente = True
+        try:
+            res_agente = gerar_codigo_agente(
+                pergunta, ctx, historico=historico, on_evento=on_evento
+            )
+        except Exception as e:
+            print(f"  ⚠️  Escalonamento para o Agente falhou ({type(e).__name__}: {e}) — "
+                  "mantendo melhor tentativa do RAG.")
+            res_agente = None
+        finally:
+            ctx._em_escalonamento_agente = False
+        if res_agente and (
+            res_agente.get("valido")
+            or (
+                res_agente.get("compilacao", {}).get("status") == "ok"
+                and melhor_resultado.get("compilacao", {}).get("status") != "ok"
+            )
+        ):
+            res_agente["tentativas"] = tentativa + res_agente.get("tentativas", 1)
+            res_agente["diagnosticos"] = diagnosticos + res_agente.get("diagnosticos", [])
+            return res_agente
+
+    return melhor_resultado
 
 
 def obter_llm():

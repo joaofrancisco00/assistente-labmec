@@ -93,7 +93,7 @@ uv run --env-file .env app.py
 USAR_LOCAL=1 uv run app.py
 ```
 
-Em caso de erro temporário da API remota (`429`, `502`, `503`, `504`), o pipeline aciona o Ollama local automaticamente como fallback.
+Em caso de erro temporário da API remota (`429`, `502`, `503`, `504`), o pipeline aciona o Ollama local automaticamente como fallback. Com modelos NVIDIA NIM no modo rápido (`NVIDIA_THINKING=0`), a Tentativa 1 roda rápida (~10–15s) e, se houver retry, a Tentativa 2+ ativa automaticamente o raciocínio profundo (`ESCALONAR_THINKING=1`, padrão; defina `ESCALONAR_THINKING=0` para desativar). Opcionalmente, `ESCALONAR_AGENTE=1` aciona o modo Agente caso todas as tentativas do RAG falhem.
 
 ### Entendendo os selos de validação
 

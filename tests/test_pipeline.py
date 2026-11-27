@@ -1873,5 +1873,109 @@ class TestProsaVsCodigoNaValidacao(unittest.TestCase):
         self.assertEqual(info["campos"], {})
 
 
+class TestEscalonamentoRetry(unittest.TestCase):
+    def _criar_chat_openai_fast(self):
+        class ChatOpenAI:
+            def __init__(self, extra_body=None):
+                self.model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+                self.temperature = 0.0
+                self.extra_body = extra_body
+
+            def model_copy(self, *, update=None):
+                novo = ChatOpenAI(extra_body=self.extra_body)
+                for k, v in (update or {}).items():
+                    setattr(novo, k, v)
+                return novo
+
+        return ChatOpenAI(extra_body={"chat_template_kwargs": {"enable_thinking": False}})
+
+    def test_tentativa_1_fica_rapida_e_tentativa_2_escalona_thinking(self):
+        llm_fast = self._criar_chat_openai_fast()
+        with patch.dict("os.environ", {"ESCALONAR_THINKING": "1"}, clear=False), \
+             redirect_stdout(io.StringIO()):
+            sel1, local1 = pipeline._selecionar_llm_tentativa(llm_fast, 1, False, [])
+            sel2, local2 = pipeline._selecionar_llm_tentativa(llm_fast, 2, False, [])
+
+        self.assertIs(sel1, llm_fast)
+        self.assertFalse(local1)
+        self.assertIsNot(sel2, llm_fast)
+        self.assertFalse(local2)
+        self.assertIsNone(sel2.extra_body)
+        # Não muta o LLM original
+        self.assertEqual(llm_fast.extra_body, {"chat_template_kwargs": {"enable_thinking": False}})
+        # Chaves de cache distintas entre tentativa rápida e escalonada
+        self.assertNotEqual(
+            pipeline.llm_cache._chave_llm(sel1),
+            pipeline.llm_cache._chave_llm(sel2),
+        )
+
+    def test_escalonar_thinking_desligado_mantem_llm_fast(self):
+        llm_fast = self._criar_chat_openai_fast()
+        with patch.dict("os.environ", {"ESCALONAR_THINKING": "0"}, clear=False):
+            sel2, local2 = pipeline._selecionar_llm_tentativa(llm_fast, 2, False, [])
+        self.assertIs(sel2, llm_fast)
+        self.assertFalse(local2)
+
+    def test_preserva_outras_chaves_de_extra_body_ao_escalonar(self):
+        llm_fast = self._criar_chat_openai_fast()
+        llm_fast.extra_body = {
+            "chat_template_kwargs": {"enable_thinking": False, "custom_flag": True},
+            "top_k": 40,
+        }
+        escalonado = pipeline._desabilitar_fast_thinking(llm_fast)
+        self.assertIsNotNone(escalonado)
+        self.assertEqual(
+            escalonado.extra_body,
+            {"chat_template_kwargs": {"custom_flag": True}, "top_k": 40},
+        )
+
+    def test_escalonar_agente_acionado_so_quando_rag_falha_e_habilitado(self):
+        class _LLMSempreAlucina:
+            model = "fake-cloud"
+
+            def invoke(self, _prompt):
+                return "```cpp\nTPZClasseFalsa x;\n```"
+
+        ctx = pipeline.PipelineContext(
+            llm=_LLMSempreAlucina(),
+            headers_db=MockDB(),
+            examples_db=MockDB(),
+            wiki_db=MockDB(),
+            whitelist={"TPZGeoMesh"},
+            headers_whitelist={"pzgmesh.h"},
+            methods_whitelist=set(),
+            class_header_index={"TPZGeoMesh": "Mesh/pzgmesh.h"},
+            class_methods_index={},
+            collisions={},
+            renames={},
+            legacy_classes=set(),
+            system_base="sys",
+        )
+        resposta_agente = {
+            "resposta": "```cpp\n#include \"pzgmesh.h\"\nTPZGeoMesh g;\n```",
+            "valido": True,
+            "tentativas": 1,
+            "compilacao": {"status": "ok", "erros": [], "ignorados": 0},
+            "diagnosticos": [],
+        }
+
+        with patch.dict("os.environ", {"ESCALONAR_AGENTE": "0"}, clear=False), \
+             patch("pipeline.agent.gerar_codigo_agente", return_value=resposta_agente) as mock_ag, \
+             patch.object(pipeline, "MAX_RETRIES", 0), \
+             redirect_stdout(io.StringIO()):
+            r_off = pipeline.gerar_codigo("Write complete C++ code for a 2D mesh", ctx)
+        self.assertFalse(r_off["valido"])
+        mock_ag.assert_not_called()
+
+        with patch.dict("os.environ", {"ESCALONAR_AGENTE": "1"}, clear=False), \
+             patch("pipeline.agent.gerar_codigo_agente", return_value=dict(resposta_agente)) as mock_ag, \
+             patch.object(pipeline, "MAX_RETRIES", 0), \
+             redirect_stdout(io.StringIO()):
+            r_on = pipeline.gerar_codigo("Write complete C++ code for a 2D mesh", ctx)
+        self.assertTrue(r_on["valido"])
+        self.assertEqual(r_on["tentativas"], 2)
+        mock_ag.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
