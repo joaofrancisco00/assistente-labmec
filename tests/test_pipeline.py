@@ -1800,6 +1800,45 @@ class TestProsaVsCodigoNaValidacao(unittest.TestCase):
         )
         self.assertIn("TPZInventada", v3["alucinacoes"])
 
+    def test_no_longer_exist_e_stem_de_header_em_prosa_nao_sao_alucinacao(self):
+        v1 = pipeline._verificar_resposta(
+            "`TPZMatLaplacian` is part of the old NeoPZ API and no longer exists in develop.",
+            whitelist={"TPZMatPoisson"}, headers_whitelist=set(), methods_whitelist=set(),
+            class_header_index={}, class_methods_index={},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="Show me how to use TPZMatLaplacian in modern NeoPZ.",
+        )
+        self.assertEqual(v1["alucinacoes"], [])
+        self.assertTrue(v1["valido"])
+
+        v2 = pipeline._verificar_resposta(
+            "Sparse matrices live in `TPZYSMPMatrix` and hashes in `TPZHash`.",
+            whitelist={"TPZSpStructMatrix"},
+            headers_whitelist={"TPZYSMPMatrix.h", "TPZHash.h"},
+            methods_whitelist=set(),
+            class_header_index={}, class_methods_index={},
+            collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+            pergunta="Compare structural matrices in NeoPZ.",
+        )
+        self.assertEqual(v2["alucinacoes"], [])
+        self.assertTrue(v2["valido"])
+
+    def test_reticencias_em_chamada_ilustrativa_nao_geram_erro_de_aridade(self):
+        resposta = (
+            "Never allocate on stack: `TPZMatPoisson mat(...);`.\n\n"
+            "```cpp\nauto *g = TPZGeoMeshTools::CreateGeoMeshOnGrid(...);\n```\n"
+        )
+        _, aridade = pipeline._validar_metodos(
+            resposta,
+            methods_whitelist={"CreateGeoMeshOnGrid", "TPZMatPoisson"},
+            whitelist={"TPZGeoMeshTools", "TPZMatPoisson"},
+            class_methods_index={
+                "TPZGeoMeshTools": {"CreateGeoMeshOnGrid": {"min_args": 7, "max_args": 7}},
+                "TPZMatPoisson": {"TPZMatPoisson": {"min_args": 2, "max_args": 2}},
+            },
+        )
+        self.assertEqual(aridade, [])
+
 
 if __name__ == "__main__":
     unittest.main()

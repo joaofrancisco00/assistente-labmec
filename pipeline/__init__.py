@@ -327,9 +327,12 @@ def _verificar_resposta(
             print(f"  🔧 Corrigido automaticamente: {', '.join(correcoes_automaticas)}")
             _emitir(on_evento, "status", f"🔧 Automatically fixed: {', '.join(correcoes_automaticas)}")
 
+    classes_em_codigo = find_tpz_classes_in_code(_extrair_blocos_codigo(resposta))
+    stems_headers = {Path(h).stem for h in (headers_whitelist or set()) if h.startswith("TPZ")}
     classes_alucinadas = [
         c for c in _validar_codigo(resposta, set(whitelist or set()) | set(classes_usuario))
         if not _classe_negada_em_prosa(c, resposta, pergunta)
+        and not (c in stems_headers and c not in classes_em_codigo)
     ]
     if tem_codigo:
         includes_errados = _validar_includes(resposta, headers_whitelist)

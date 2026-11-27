@@ -951,14 +951,17 @@ def _enclosing_function_body(code: str, pos: int):
     return None
 
 
-def _count_call_args(code: str, open_pos: int) -> int:
-    """Conta os argumentos de uma chamada de método a partir da posição do '('."""
+def _count_call_args(code: str, open_pos: int):
+    """Conta os argumentos de uma chamada de método a partir da posição do '('.
+    Retorna None quando a chamada usa reticências ilustrativas (`...`)."""
     close_pos = _scan_matching_paren(code, open_pos)
     if close_pos == -1:
         return 0
     args_str = code[open_pos + 1:close_pos].strip()
     if not args_str:
         return 0
+    if "..." in args_str:
+        return None
     
     depth = 0
     commas = 0
@@ -1043,6 +1046,8 @@ def _checar_construtores(code: str, class_whitelist: set, class_methods_index: d
         if entrada is None:
             return  # sem construtor declarado no índice — nada a comparar
         call_args = _count_call_args(code, open_pos)
+        if call_args is None:
+            return
         if call_args < entrada["min_args"] or call_args > entrada["max_args"]:
             msg = _msg_erro_aridade(cls, cls, entrada, call_args)
             if msg not in suspeitos_aridade:
@@ -1110,6 +1115,8 @@ def find_suspicious_method_calls(code: str, method_whitelist: set, class_whiteli
             return None
         entrada = metodos_classe[method]
         call_args = _count_call_args(code, open_pos)
+        if call_args is None:
+            return
         if call_args < entrada["min_args"] or call_args > entrada["max_args"]:
             return ("aridade", _msg_erro_aridade(cls, method, entrada, call_args))
         return None

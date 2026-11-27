@@ -16,7 +16,8 @@ from .compilation import _BLOCO_CODIGO_RE, _extrair_blocos_codigo, _neopz_prefix
 from .retrieval import _pergunta_e_explicativa
 
 _NEGACAO_CLASSE_RE = re.compile(
-    r"(?i)\b(?:does\s+not\s+exist|doesn['’]t\s+exist|do\s+not\s+exist|"
+    r"(?i)\b(?:does\s+not\s+exist|doesn['’]t\s+exist|do\s+not\s+exist|no\s+longer\s+exist|"
+    r"was\s+removed|been\s+removed|replaced\s+by|part\s+of\s+the\s+old|legacy\s+api|obsolete|deprecated|"
     r"not\s+(?:exist|a\s+real|a\s+valid|present|available|found|part\s+of|in\s+neopz)|"
     r"no\s+(?:such\s+)?(?:class|material|header)|"
     r"n[ãa]o\s+existe|inexistente)\b"
@@ -174,7 +175,7 @@ def _classificar_classes_definidas(codigo: str, whitelist: set, pergunta: str = 
 def _validar_metodos(codigo: str, methods_whitelist: set, whitelist: set, class_methods_index: dict, inheritance_index: dict = None) -> tuple[list, list]:
     if not methods_whitelist:
         return [], []
-    return find_suspicious_method_calls(codigo, methods_whitelist, whitelist, class_methods_index, inheritance_index)
+    return find_suspicious_method_calls(_somente_codigo(codigo), methods_whitelist, whitelist, class_methods_index, inheritance_index)
 
 
 _COMENTARIO_CPP_RE = re.compile(r'//[^\n]*|/\*.*?\*/', re.DOTALL)

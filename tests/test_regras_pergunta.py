@@ -207,6 +207,29 @@ class TestBCDuplicada(unittest.TestCase):
         self.assertEqual(_avisos(codigo, None), [])
 
 
+class TestPerguntasDeDebugEComparacao(unittest.TestCase):
+    def test_pergunta_debug_nao_dispara_regra_de_programa_completo(self):
+        codigo = (
+            "```cpp\n"
+            "auto *mat = new TPZElasticity2D(1);\n"
+            "mat->SetElasticity(1000., 0.3);\n"
+            "```\n"
+        )
+        pergunta = ("My 2D elasticity program exits with 0 but SigmaX is zero. "
+                    "I used new TPZElasticity2D(1) + SetElasticity. What is the bug?")
+        self.assertEqual(_avisos(codigo, pergunta), [])
+
+    def test_pergunta_comparativa_nao_dispara_regra_sem_campo_pergunta(self):
+        codigo = (
+            "```cpp\n"
+            "auto *mat1 = new TPZDarcyFlow(1, 2);\n"
+            "auto *mat2 = new TPZMixedDarcyFlow(1, 2);\n"
+            "```\n"
+        )
+        pergunta = "Compare TPZDarcyFlow, TPZMixedDarcyFlow, and TPZHybridDarcyFlow in NeoPZ."
+        self.assertEqual(_avisos(codigo, pergunta), [])
+
+
 class TestPedidoNoLoop(unittest.TestCase):
     def test_retry_recebe_a_divergencia_com_o_pedido(self):
         llm = _LLMFalso(CODIGO_CONTINUO, CODIGO_HDIV)

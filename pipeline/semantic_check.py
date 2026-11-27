@@ -8,6 +8,12 @@ from .retrieval import _pergunta_e_explicativa
 
 _PERGUNTA_COMPARATIVA_RE = re.compile(
     r'(?i)diferen[çc]a|difference|\bcompar|\bvs\.?\b|versus')
+_PERGUNTA_DEBUG_RE = re.compile(
+    r'(?i)\b(?:why\s+(?:does|do|is|did|am\s+i|are\s+my)|what\s+is\s+the\s+bug|'
+    r'what\s+(?:step\s+)?did\s+i\s+(?:miss|forget)|'
+    r'aborts?\s+with\s+debugstop|crashes?\s+at\s+runtime|'
+    r'fails?\s+to\s+compile|is\s+it\s+safe\s+to|'
+    r'por\s+que\s+.*(?:falha|aborta|erro|quebra)|qual\s+(?:é\s+|e\s+)?o\s+(?:bug|erro))\b')
 
 _RULES_FILE = Path(__file__).parent / "rules" / "semantic.yaml"
 _regras_cache = None
@@ -37,8 +43,14 @@ def validar_semantica(codigo: str, pergunta: str = None) -> list[str]:
     if not codigo:
         return erros
     codigo = remover_comentarios(_extrair_blocos_codigo(codigo) or codigo)
-    pedido_de_codigo = (bool(pergunta) and not _pergunta_e_explicativa(pergunta)
-                        and not _PERGUNTA_COMPARATIVA_RE.search(pergunta))
+    eh_nao_codigo = bool(pergunta) and (
+        _pergunta_e_explicativa(pergunta)
+        or bool(_PERGUNTA_COMPARATIVA_RE.search(pergunta))
+        or bool(_PERGUNTA_DEBUG_RE.search(pergunta))
+    )
+    if eh_nao_codigo:
+        return erros
+    pedido_de_codigo = bool(pergunta)
 
     for regra in _carregar_regras():
         if regra.get("pergunta"):

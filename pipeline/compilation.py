@@ -67,7 +67,8 @@ _DIAG_ALUCINACAO = (
 # continua sendo alucinação (ver _DIAG_ALUCINACAO).
 _ARTEFATO_RECORTE_RE = re.compile(
     r"^'(?!TPZ)[^']+' was not declared in this scope"
-    r"|use of undeclared identifier '(?!TPZ)")
+    r"|use of undeclared identifier '(?!TPZ)"
+    r"|<expression error>")
 
 _LINHA_ERRO_RE = re.compile(
     r'^[^\n]*?:\d+:(?:\d+:)?\s*(?:fatal\s+)?error:\s*(.+)$', re.MULTILINE)
@@ -170,13 +171,13 @@ def _compilar_codigo(resposta: str, timeout: int = TIMEOUT_COMPILACAO) -> dict:
                    *flags_include, str(fonte)]
             return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
-    try:
-        proc = _rodar(_montar_tu(codigo))
-        if proc.returncode != 0 and not completo:
+    def _compilar_trecho(trecho: str):
+        proc_local = _rodar(_montar_tu(trecho))
+        if proc_local.returncode != 0 and not completo:
             # Fragmento com variável convencional não declarada: recompila
             # com stub `extern` para os erros seguintes (ex: método
             # inventado nela) deixarem de ser artefato do recorte.
-            nomes = {n for par in _STUB_NDECL_RE.findall(proc.stderr)
+            nomes = {n for par in _STUB_NDECL_RE.findall(proc_local.stderr)
                      for n in par if n in _STUBS_CONVENCIONAIS}
             if nomes:
                 extras = sorted({_STUBS_CONVENCIONAIS[n][1] for n in nomes})
@@ -184,8 +185,23 @@ def _compilar_codigo(resposta: str, timeout: int = TIMEOUT_COMPILACAO) -> dict:
                            for n in sorted(nomes)]
                 tu_stub = ("\n".join(f'#include "{h}"' for h in extras)
                            + "\n" + "\n".join(externs)
-                           + "\n" + _montar_tu(codigo))
-                proc = _rodar(tu_stub)
+                           + "\n" + _montar_tu(trecho))
+                proc_local = _rodar(tu_stub)
+        return proc_local
+
+    try:
+        proc = _compilar_trecho(codigo)
+        blocos = [b.strip() for b in _BLOCO_CODIGO_RE.findall(resposta) if b.strip()]
+        if (proc.returncode != 0 and not completo and len(blocos) > 1
+                and "redeclaration of" in proc.stderr):
+            # Múltiplos blocos ilustrativos independentes (ex.: 2 exemplos em
+            # resposta explicativa que declaram `an` ou `matids`): recompila
+            # cada bloco no seu próprio escopo em vez de falhar por redeclaração.
+            procs = [_compilar_trecho(b) for b in blocos]
+            if all(p.returncode == 0 for p in procs):
+                return {"status": "ok", "erros": [], "ignorados": 0}
+            stderr_combinado = "\n".join(p.stderr for p in procs if p.returncode != 0)
+            proc = subprocess.CompletedProcess(proc.args, 1, "", stderr_combinado)
     except subprocess.TimeoutExpired:
         return {"status": "timeout", "erros": [], "ignorados": 0}
 
