@@ -99,7 +99,7 @@ class TestExecucaoDeVerdade(unittest.TestCase):
                     # a receita lê square.msh via argv/default — aponta o
                     # caminho absoluto porque o teste roda num diretório temp
                     codigo = codigo.replace(
-                        '"square.msh"', f'"{cpp.parent / "square.msh"}"')
+                        '"square.msh"', f'"{(cpp.parent / "square.msh").as_posix()}"')
                 r = self._rodar(codigo)
                 self.assertEqual(r["status"], "ok", r)
 
@@ -140,13 +140,18 @@ class TestCMakeDeVerdade(unittest.TestCase):
             (Path(tmp) / "CMakeLists.txt").write_text(execucao._gerar_cmakelists("receita"))
             shutil.copy(RAIZ / "reference_solutions/task_03_poisson2d/poisson.cpp", Path(tmp) / "main.cpp")
             build = Path(tmp) / "build"
-            for cmd in (["cmake", "-S", tmp, "-B", str(build),
-                         f"-DNeoPZ_DIR={prefix}/lib/cmake/neopz",
-                         f"-DCMAKE_CXX_COMPILER={pipeline._compilador_disponivel()}"],
+            gen = (["-G", "MinGW Makefiles"]
+                   if os.name == "nt" and shutil.which("mingw32-make") and not shutil.which("ninja")
+                   else [])
+            compilador = Path(pipeline._compilador_disponivel()).as_posix()
+            for cmd in (["cmake", "-S", tmp, "-B", str(build), *gen,
+                         f"-DNeoPZ_DIR={prefix.as_posix()}/lib/cmake/neopz",
+                         f"-DCMAKE_CXX_COMPILER={compilador}"],
                         ["cmake", "--build", str(build)]):
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(proc.returncode, 0, proc.stdout[-2000:] + proc.stderr[-2000:])
-            proc = subprocess.run([str(build / "receita")], cwd=tmp, capture_output=True, timeout=120)
+            binario = build / ("receita.exe" if os.name == "nt" else "receita")
+            proc = subprocess.run([str(binario)], cwd=tmp, capture_output=True, timeout=120)
             self.assertEqual(proc.returncode, 0)
 
 
@@ -203,6 +208,19 @@ class TestDiagnosticoDeExecucao(unittest.TestCase):
         self.assertIn("Mesh/pzcmesh.cpp:495", texto)
         self.assertIn("linha 495", texto)
         self.assertIn("linha 490", texto)
+
+    def test_debugstop_com_fonte_existente_fora_do_repo_nao_quebra_relative_to(self):
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            externo = Path(tmp1) / "neopz-src" / "Mesh" / "pzgnode.cpp"
+            interno = Path(tmp2) / "neopz" / "Mesh" / "pzgnode.cpp"
+            externo.parent.mkdir(parents=True)
+            interno.parent.mkdir(parents=True)
+            externo.write_text("\n".join(f"ext {i}" for i in range(1, 30)))
+            interno.write_text("\n".join(f"int {i}" for i in range(1, 30)))
+            with patch.object(execucao, "_RAIZ_FONTE_NEOPZ", Path(tmp2) / "neopz"):
+                rel, trecho = execucao._trecho_fonte_neopz(str(externo), 10)
+            self.assertEqual(Path(rel).as_posix(), "Mesh/pzgnode.cpp")
+            self.assertIn("int 10", trecho)
 
     def test_sem_debugstop_usa_so_a_saida(self):
         texto = execucao._descrever_falha_execucao(
@@ -349,6 +367,41 @@ class TestChecagemDoResultado(unittest.TestCase):
     def test_resultado_normal_passa(self):
         self.assertEqual(self._checar(_vtk(2, {"Solution": ("SCALARS", [0.1, 0.2]),
                                                "Derivative": ("VECTORS", [1, 0, 0, 1, 0, 0])})), [])
+
+    def test_vtk_geometrico_cell_data_nao_gera_falso_positivo_nem_mascara_solucao(self):
+        gmesh_vtk = (
+            "# vtk DataFile Version 3.0\nGeoMesh\nASCII\nDATASET UNSTRUCTURED_GRID\n"
+            "POINTS 4 float\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
+            "CELL_DATA 1\nSCALARS MaterialId int 1\nLOOKUP_TABLE default\n1\n"
+            "SCALARS HasSubElement int 1\nLOOKUP_TABLE default\n0\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "gmesh.vtk").write_text(gmesh_vtk)
+            # Quando o código só exporta PrintGMeshVTK (sem TPZVTKGenerator), passa:
+            self.assertEqual(
+                execucao._checar_resultado('TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);',
+                                           execucao._analisar_vtks(Path(tmp))),
+                [],
+            )
+            # Quando o código também chama TPZVTKGenerator mas nenhum VTK de solução
+            # (POINT_DATA) foi gravado, falha em vez de ser mascarado por gmesh.vtk:
+            problemas = execucao._checar_resultado(
+                'TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out); TPZVTKGenerator vtk(cmesh, f, "p", 1); vtk.Do();',
+                execucao._analisar_vtks(Path(tmp)),
+            )
+            self.assertTrue(problemas)
+            # Quando o VTK de solução também está presente, ambos passam juntos:
+            (Path(tmp) / "sol.0.vtk").write_text(
+                _vtk(2, {"Solution": ("SCALARS", [0.1, 0.2]),
+                         "Derivative": ("VECTORS", [1, 0, 0, 1, 0, 0])})
+            )
+            self.assertEqual(
+                execucao._checar_resultado(
+                    'TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out); TPZVTKGenerator vtk(cmesh, f, "p", 1); vtk.Do();',
+                    execucao._analisar_vtks(Path(tmp)),
+                ),
+                [],
+            )
 
 
 @precisa_neopz

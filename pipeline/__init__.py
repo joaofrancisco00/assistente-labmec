@@ -367,9 +367,10 @@ def _verificar_resposta(
         c for c in _validar_codigo(resposta, set(whitelist or set()) | set(classes_usuario))
         if not _classe_negada_em_prosa(c, resposta, pergunta)
         and not (c in stems_headers and c not in classes_em_codigo)
+        and not (c not in classes_em_codigo and f'"{c}"' in resposta)
     ]
     if tem_codigo:
-        includes_errados = _validar_includes(resposta, headers_whitelist)
+        includes_errados = _validar_includes(_somente_codigo(resposta), headers_whitelist)
         includes_por_classe = _validar_includes_por_classe(resposta, class_header_index, collisions)
         metodos_suspeitos, erros_aridade = _validar_metodos(resposta, metodos_wl, wl_metodos, cmi, heranca_metodos)
         erros_semanticos = validar_semantica(resposta, pergunta)
@@ -646,7 +647,9 @@ def gerar_codigo(
             print(f"  ⚠️  Prompt grande (~{tokens_estimados} tokens, NUM_CTX={NUM_CTX}) — risco de truncamento")
 
         t0_llm = time.monotonic()
-        _MAX_RETRIES_API = 2
+        _MAX_RETRIES_API = 3
+        llm_tentativa = llm
+        fallback_local = False
         resposta = llm_cache.buscar(llm, prompt_txt)
         if resposta is not None:
             print("  💾 Resposta do LLM veio do cache")
@@ -680,6 +683,12 @@ def gerar_codigo(
                     llm = llm_principal
                     roteado_local = False
                     continue
+                if fallback_local and _api_try < _MAX_RETRIES_API:
+                    print(f"  ⚠️  Ollama local indisponível no fallback ({e}). Retentando API remota após 3s...")
+                    llm = llm_tentativa
+                    fallback_local = False
+                    time.sleep(3)
+                    continue
                 _erros_transientes = ("429", "502", "503", "504", "rate limit", "too many requests")
                 if (not _eh_modelo_local(llm)
                         and any(tok in erro_str.lower() for tok in _erros_transientes)
@@ -689,7 +698,8 @@ def gerar_codigo(
                     local = _criar_llm_local()
                     if local is not None:
                         llm = local
-                    continue
+                        fallback_local = True
+                        continue
                 raise
         llm_cache.salvar(llm, prompt_txt, resposta)
         t_llm = round(time.monotonic() - t0_llm, 3)

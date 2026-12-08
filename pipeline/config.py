@@ -120,7 +120,8 @@ INCLUDES_LIXO_CONHECIDOS = {"neopz.h", "pz.h", "pzc.h"}
 # pergunta sugerem classes NeoPZ mesmo quando o usuário não cita o nome —
 # alimenta os `garantidos`, o boost e os cards da wiki em _recuperar_contexto.
 MAPA_INTENCAO_CLASSE = {
-    r"vtk|paraview":            ["TPZVTKGenerator", "TPZLinearAnalysis"],
+    r"vtk|paraview|definegraphmesh": ["TPZVTKGenerator", "TPZLinearAnalysis"],
+    r"gmres|bicgstab|jacobi|\bssor\b|conjugate\s+gradient": ["TPZStepSolver"],
     r"(?:geometric.*mesh|malha.*geom[ée]trica|tpzgeomesh|gmesh).*(?:vtk|paraview)|(?:vtk|paraview).*(?:geometric|malha.*geom[ée]trica|tpzgeomesh|gmesh)|printgmeshvtk|export.*geomesh": [
         "TPZVTKGeoMesh",
     ],
@@ -134,7 +135,7 @@ MAPA_INTENCAO_CLASSE = {
     r"approx.*creator|hdiv.*creator": ["TPZHDivApproxCreator"],
     r"h1.*creator|tpzh1approxcreator": ["TPZH1ApproxCreator", "TPZApproxCreator"],
     r"\bh1\b.*darcy|darcy.*\bh1\b": ["TPZDarcyFlow"],
-    r"mixed.*darcy|darcy.*mixed":   ["TPZMixedDarcyFlow"],
+    r"mixed.*darcy|darcy.*mixed|darcy.*misto|misto.*darcy": ["TPZMixedDarcyFlow", "TPZHDivApproxCreator"],
     r"adds?\b.*\bnodes?\b|create.*node|manual.*mesh|mesh.*manual": [
         "TPZGeoMesh", "TPZGeoNode", "TPZManVector",
     ],

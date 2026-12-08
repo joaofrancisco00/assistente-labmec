@@ -34,10 +34,8 @@ skeleton as the Poisson recipe, with `enum EMatid { ENone, EDomain, EBC }`.
 6. **Boundary** — `mat->CreateBC(mat, EBC, type, val1, val2)`:
    `type 0` = Dirichlet (imposed **pressure**), `type 1` = Neumann (imposed **normal
    flux**). One state variable → `val2` with 1 entry.
-7. **`AutoBuild()`**, then `Assemble()` and `Solve()`.
-8. **Solver** — the H1 system is symmetric positive definite: `ELDLt` is the
-   standard direct solver (unlike the mixed formulation, which is a saddle
-   point where `ECholesky` fails).
+7. **`AutoBuild()`**, export `TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out)` and print `cmesh->NEquations()` for diagnostics, then `Assemble()` and `Solve()`.
+8. **Solver** — the H1 system is symmetric positive definite: use `TPZSSpStructMatrix<STATE>` under `#ifdef PZ_USING_MKL` (MKL Pardiso sparse) with `TPZSkylineStructMatrix<STATE>` as the portable `#else` fallback, and `ELDLt` as the standard direct solver (unlike the mixed formulation, which is a saddle point where `ECholesky` fails).
 9. **Post-processing** — `TPZVTKGenerator(cmesh, fields, plotfile, vtkRes)` +
    `vtk.Do()`; real `TPZDarcyFlow` names:
    `"Pressure"`/`"Solution"` (scalar), `"Flux"`/`"MinusKGradU"` (vector,
@@ -50,15 +48,19 @@ skeleton as the Poisson recipe, with `enum EMatid { ENone, EDomain, EBC }`.
 #include "pzgmesh.h"                // TPZGeoMesh
 #include "TPZGeoMeshTools.h"        // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"              // MMeshType::ETriangular
+#include "TPZVTKGeoMesh.h"          // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"                // TPZCompMesh
 #include "DarcyFlow/TPZDarcyFlow.h" // TPZDarcyFlow (H1 — family prefix!)
 #include "TPZLinearAnalysis.h"      // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"        // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h"     // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"        // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"           // TPZStepSolver
 #include "pzmanvector.h"            // TPZManVector
 #include "pzfmatrix.h"              // TPZFMatrix
 #include "pzvec.h"                  // TPZVec
 #include "TPZVTKGenerator.h"        // TPZVTKGenerator (post-processing to .vtk)
+#include <fstream>
+#include <iostream>
 #include <string>
 
 enum EMatid { ENone, EDomain, EBC };   // material ids: 0 is never used
@@ -72,7 +74,12 @@ void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);
 int main() {
     constexpr int pOrder{2};
     TPZGeoMesh *gmesh = CreateGMesh(8);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
     TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);
+    std::cout << "NEquations: " << cmesh->NEquations() << std::endl;
     TPZLinearAnalysis an(cmesh);
     SolveProblem(an, cmesh);
     PrintResults(cmesh, "darcy_h1_2d");
@@ -127,7 +134,11 @@ TPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {
 
 // ── Assemble and solve ────────────────────────────────────────────────────
 void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
     strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
     TPZStepSolver<STATE> solver;

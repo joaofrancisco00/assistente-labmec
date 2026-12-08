@@ -26,8 +26,8 @@ used.
 3. **Material** — `TPZMatPoisson<STATE>` (include `"Poisson/TPZMatPoisson.h"` — with the family prefix!). Always created with `new`: the mesh takes ownership of the pointer.
 4. **Source term** — `SetForcingFunction(lambda, pOrder)` with `std::function<void(const TPZVec<REAL>&, TPZVec<STATE>&)>`.
 5. **Boundary condition** — `mat->CreateBC(mat, EBC, type, val1, val2)` and insert the result into the mesh. Types: `0` = Dirichlet, `1` = Neumann, `2` = Robin.
-6. **`cmesh->AutoBuild()`** — without it the computational mesh stays empty.
-7. **Analysis** — `TPZLinearAnalysis` + `TPZSkylineStructMatrix<STATE>` (call `strmat.SetNumThreads(nThreads)`) + `TPZStepSolver<STATE>::SetDirect(ELDLt)` — the standard direct solver for symmetric systems. Call `Assemble()` **before** `Solve()` — `Solve()` does not assemble the system by itself.
+6. **`cmesh->AutoBuild()`** — without it the computational mesh stays empty. Inspect mesh diagnostics as LabMeC researchers do: export the geometric mesh (`TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out)`) and print `cmesh->NEquations()`.
+7. **Analysis** — `TPZLinearAnalysis` + structural matrix (`TPZSSpStructMatrix<STATE>` under `#ifdef PZ_USING_MKL` for fast MKL Pardiso sparse factorization, falling back to `TPZSkylineStructMatrix<STATE>`) with `strmat.SetNumThreads(nThreads)` + `TPZStepSolver<STATE>::SetDirect(ELDLt)` — the standard direct solver for symmetric systems. Call `Assemble()` **before** `Solve()` — `Solve()` does not assemble the system by itself.
 8. **Post-processing** — `TPZVTKGenerator(cmesh, fields, plotfile, vtkRes)` + `vtk.Do()` writes `<plotfile>.0.vtk`. The field names are the real variable names of `TPZMatPoisson`: `"Solution"` (scalar) and `"Derivative"` (vector). `DefineGraphMesh`/`PostProcess` is the legacy path.
 
 ## Complete code (compilable)
@@ -36,15 +36,19 @@ used.
 #include "pzgmesh.h"            // TPZGeoMesh
 #include "TPZGeoMeshTools.h"    // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"          // MMeshType::ETriangular
+#include "TPZVTKGeoMesh.h"      // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"            // TPZCompMesh
 #include "Poisson/TPZMatPoisson.h"  // TPZMatPoisson<STATE> (current API — family prefix!)
 #include "TPZLinearAnalysis.h"  // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"    // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h" // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"    // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"       // TPZStepSolver
 #include "pzmanvector.h"        // TPZManVector
 #include "pzfmatrix.h"          // TPZFMatrix
 #include "pzvec.h"              // TPZVec
 #include "TPZVTKGenerator.h"    // TPZVTKGenerator (post-processing to .vtk)
+#include <fstream>
+#include <iostream>
 #include <string>
 
 enum EMatid { ENone, EDomain, EBC };   // material ids: 0 is never used
@@ -58,7 +62,12 @@ void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);
 int main() {
     constexpr int pOrder{2};
     TPZGeoMesh *gmesh = CreateGMesh(8);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
     TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);
+    std::cout << "NEquations: " << cmesh->NEquations() << std::endl;
     TPZLinearAnalysis an(cmesh);
     SolveProblem(an, cmesh);
     PrintResults(cmesh, "poisson2d");
@@ -112,7 +121,11 @@ TPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {
 
 // ── Assemble and solve ────────────────────────────────────────────────────
 void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
     strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
     TPZStepSolver<STATE> solver;

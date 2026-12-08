@@ -13,20 +13,23 @@
 #include "pzgmesh.h"                  // TPZGeoMesh
 #include "TPZGeoMeshTools.h"          // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"                // MMeshType::EQuadrilateral
+#include "TPZVTKGeoMesh.h"            // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"                  // TPZCompMesh
 #include "TPZMultiphysicsCompMesh.h"  // TPZMultiphysicsCompMesh
 #include "TPZHDivApproxCreator.h"     // TPZHDivApproxCreator
 #include "TPZEnumApproxFamily.h"      // HDivFamily::EHDivStandard
 #include "DarcyFlow/TPZMixedDarcyFlow.h"  // TPZMixedDarcyFlow (family prefix!)
 #include "TPZLinearAnalysis.h"        // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"          // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h"       // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"          // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"             // TPZStepSolver
 #include "pzmanvector.h"              // TPZManVector
 #include "pzfmatrix.h"                // TPZFMatrix
 #include "pzvec.h"                    // TPZVec
 #include "TPZVTKGenerator.h"          // TPZVTKGenerator (post-processing to .vtk)
-#include <string>
+#include <fstream>
 #include <iostream>
+#include <string>
 
 enum EMatid { ENone, EDomain, EBC };   // material ids: 0 is never used
 constexpr int nThreads{4};             // number of threads for assembly and post-processing
@@ -39,6 +42,10 @@ void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);
 int main() {
     constexpr int pOrder{1};
     TPZGeoMesh *gmesh = CreateGMesh(8);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
     TPZMultiphysicsCompMesh *cmesh = CreateCMesh(gmesh, pOrder);
     std::cout << "NEquations: " << cmesh->NEquations() << '\n';
 
@@ -103,7 +110,11 @@ TPZMultiphysicsCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {
 
 // ── Assemble and solve ────────────────────────────────────────────────────
 void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
     strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
     TPZStepSolver<STATE> solver;

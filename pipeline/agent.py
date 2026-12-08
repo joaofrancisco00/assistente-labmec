@@ -66,7 +66,11 @@ def gerar_codigo_agente(pergunta: str, ctx: PipelineContext, historico: list = N
          "3. ALWAYS test your code with the `test_compilation` tool BEFORE giving the final answer.\n"
          "   - If the compiler returns errors, you MUST analyze the error, use tools if needed, and test again with the fixes.\n"
          "   - You may only finish and give your definitive answer once the compilation test returns 'SUCCESS', or after 4 failed attempts.\n"
-         "4. Always answer in English.\n"
+         "4. Respect the requested format strictly:\n"
+         "   - If the user asks for a short SNIPPET (not a full program), write ONLY the snippet (do NOT wrap it in `int main()` with dummy `nullptr` meshes — `test_compilation` validates snippets without `main()`).\n"
+         "   - If the user asks a purely conceptual/explanatory question (e.g. 'Explain class X'), explain its real methods clearly without writing dummy class redefinitions (`class TPZFoo {{ ... }};`) inside ```cpp blocks.\n"
+         "5. NEVER state in your final answer that the code 'was compiled', 'compiled successfully', or 'executed successfully' — the interface appends the official verification badge automatically.\n"
+         "6. Always answer in English.\n"
         ),
         ("system", "RETRIEVED CONTEXT:\n{contexto}"),
         ("placeholder", "{chat_history}"),
@@ -80,7 +84,7 @@ def gerar_codigo_agente(pergunta: str, ctx: PipelineContext, historico: list = N
         agent=agent,
         tools=tools,
         verbose=True,
-        max_iterations=6,
+        max_iterations=10,
         handle_parsing_errors=True
     )
     
@@ -107,9 +111,15 @@ def gerar_codigo_agente(pergunta: str, ctx: PipelineContext, historico: list = N
             resposta_final = "".join(p.get("text", "") if isinstance(p, dict) else str(p)
                                      for p in resposta_final)
         if not _resposta_contem_codigo(resposta_final):
+            parou_limite = "Agent stopped due to max iterations" in (resposta_final or "")
             codigo_recuperado = estado_agente.get("ultimo_valido") or estado_agente.get("ultimo_testado")
             if codigo_recuperado:
-                resposta_final = f"{resposta_final.rstrip()}\n\n{codigo_recuperado}".strip()
+                if parou_limite:
+                    resposta_final = codigo_recuperado.strip()
+                else:
+                    resposta_final = f"{resposta_final.rstrip()}\n\n{codigo_recuperado}".strip()
+            elif parou_limite:
+                return gerar_codigo(pergunta, ctx, historico=historico, on_evento=on_evento)
     except Exception as e:
         houve_erro = True
         resposta_final = f"⚠️ Internal error in the agent reasoning: {e}"

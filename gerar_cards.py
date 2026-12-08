@@ -195,6 +195,15 @@ _NOTAS_CARDS = {
         "Exports a `TPZGeoMesh *` (geometric mesh) to VTK: `std::ofstream out(\"gmesh.vtk\"); TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out, true);`.",
         "NEVER pass a `TPZGeoMesh *` to `TPZVTKGenerator` (`TPZVTKGenerator` is only for `TPZCompMesh *` solutions).",
     ],
+    "TPZStepSolver": [
+        "For iterative solvers (`SetCG`, `SetGMRES`, `SetBiCGStab`), NEVER pass the solver instance itself as its own preconditioner (e.g. `step.SetGMRES(..., step, ...)` causes infinite recursion!). Always create a separate preconditioner object first: `TPZStepSolver<STATE> precond; precond.SetJacobi(1, 0.0, 0); TPZStepSolver<STATE> step; step.SetGMRES(1000, 30, precond, 1e-10, 0); an.SetSolver(step);`.",
+    ],
+    "TPZParFrontStructMatrix": [
+        "`TPZParFrontStructMatrix<TFront, TVar = STATE, TPar = TPZStructMatrixOR<TVar>>` is a template class whose first template parameter `TFront` has NO default (`TPZParFrontStructMatrix strmat(cmesh);` fails to compile). Always specify the front matrix type explicitly, e.g. `#include \"TPZParFrontStructMatrix.h\"` + `#include \"TPZFrontSym.h\"` and `TPZParFrontStructMatrix<TPZFrontSym<STATE>> strmat(cmesh); strmat.SetNumThreads(4);` (or `TPZFrontNonSym<STATE>` from `\"TPZFrontNonSym.h\"` for non-symmetric systems).",
+    ],
+    "TPZAutoPointer": [
+        "Reference-counted smart pointer (`#include \"tpzautopointer.h\"`) used in NeoPZ primarily for shared global matrices (`TPZAutoPointer<TPZMatrix<STATE>> mat = new TPZFMatrix<STATE>(3, 3, 0.0);`) and structural matrices/solvers. By contrast, materials (`new TPZMatPoisson<STATE>(id, dim)`) and boundary conditions (`TPZBndCondT<STATE> *bc = mat->CreateBC(mat, bcId, 0, val1, val2);`) passed to `cmesh->InsertMaterialObject(...)` are raw heap pointers whose sole ownership transfers directly to `TPZCompMesh` (the mesh deletes them in its destructor — NEVER allocate materials on the stack and NEVER wrap them in `TPZAutoPointer`). Keep illustrative snippets minimal (3-6 self-contained lines, NO `...` placeholders and NO mesh-generation boilerplate).",
+    ],
 }
 
 

@@ -1,11 +1,12 @@
-# Complete recipe: 2D mixed Darcy with TPZHDivApproxCreator
+# Complete recipe: 2D mixed Darcy with TPZHDivApproxCreator (recommended LabMeC default)
 
-Same problem as the mixed-Darcy recipe (flux + pressure on `[0,1]²`), but the
-three-mesh architecture is built by the **library-side creator**
-`TPZHDivApproxCreator` instead of by hand. This is how the 2026 LabMeC codes
-(`Iterative-Saddle_Point`, `ErrorEstimation`, `TestHDivApproxSpaceCreator`)
-do it — prefer this form when the request mentions "approximation space
-creator" or when hand-wiring the atomic meshes is unnecessary.
+Recommended modern flow for 2D mixed Darcy (`H(div)` flux + `L2` pressure on
+`[0,1]²`), where the three-mesh architecture is built automatically by the
+library-side creator **`TPZHDivApproxCreator`**. This is the **primary modern
+workflow used in 2025–2026 LabMeC research codes** (`subFlow`,
+`Iterative-Saddle_Point`, `ErrorEstimation`, `TestHDivApproxSpaceCreator`) —
+prefer `TPZHDivApproxCreator` by default for mixed Darcy unless the user
+explicitly asks to wire the three atomic `TPZNullMaterial` meshes by hand.
 
 ## Step by step
 
@@ -44,20 +45,23 @@ creator" or when hand-wiring the atomic meshes is unnecessary.
 #include "pzgmesh.h"                  // TPZGeoMesh
 #include "TPZGeoMeshTools.h"          // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"                // MMeshType::EQuadrilateral
+#include "TPZVTKGeoMesh.h"            // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"                  // TPZCompMesh
 #include "TPZMultiphysicsCompMesh.h"  // TPZMultiphysicsCompMesh
 #include "TPZHDivApproxCreator.h"     // TPZHDivApproxCreator
 #include "TPZEnumApproxFamily.h"      // HDivFamily::EHDivStandard
 #include "DarcyFlow/TPZMixedDarcyFlow.h"  // TPZMixedDarcyFlow (family prefix!)
 #include "TPZLinearAnalysis.h"        // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"          // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h"       // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"          // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"             // TPZStepSolver
 #include "pzmanvector.h"              // TPZManVector
 #include "pzfmatrix.h"                // TPZFMatrix
 #include "pzvec.h"                    // TPZVec
 #include "TPZVTKGenerator.h"          // TPZVTKGenerator (post-processing to .vtk)
-#include <string>
+#include <fstream>
 #include <iostream>
+#include <string>
 
 enum EMatid { ENone, EDomain, EBC };   // material ids: 0 is never used
 constexpr int nThreads{4};             // number of threads for assembly and post-processing
@@ -70,6 +74,10 @@ void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);
 int main() {
     constexpr int pOrder{1};
     TPZGeoMesh *gmesh = CreateGMesh(8);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
     TPZMultiphysicsCompMesh *cmesh = CreateCMesh(gmesh, pOrder);
     std::cout << "NEquations: " << cmesh->NEquations() << '\n';
 
@@ -134,7 +142,11 @@ TPZMultiphysicsCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {
 
 // ── Assemble and solve ────────────────────────────────────────────────────
 void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
     strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
     TPZStepSolver<STATE> solver;

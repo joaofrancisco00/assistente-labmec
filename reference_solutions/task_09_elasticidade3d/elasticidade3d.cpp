@@ -12,17 +12,20 @@
 #include "pzgmesh.h"              // TPZGeoMesh
 #include "TPZGeoMeshTools.h"      // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"            // MMeshType::EHexahedral
+#include "TPZVTKGeoMesh.h"        // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"              // TPZCompMesh
 #include "Elasticity/TPZElasticity3D.h"  // TPZElasticity3D (current API — the
                                          // include needs the Elasticity/
                                          // family prefix)
 #include "TPZLinearAnalysis.h"    // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"      // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h"   // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"      // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"         // TPZStepSolver
 #include "pzmanvector.h"          // TPZManVector
 #include "pzfmatrix.h"            // TPZFMatrix
 #include "pzvec.h"                // TPZVec
 #include "TPZVTKGenerator.h"      // TPZVTKGenerator (post-processing to .vtk)
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -37,10 +40,14 @@ void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);
 int main() {
     constexpr int pOrder{1};
     TPZGeoMesh *gmesh = CreateGMesh(4);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
     TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);
     TPZLinearAnalysis an(cmesh);
     std::cout << "Elements: " << cmesh->NElements()
-              << " | Equations: " << cmesh->NEquations() << std::endl;
+              << " | NEquations: " << cmesh->NEquations() << std::endl;
     SolveProblem(an, cmesh);
     PrintResults(cmesh, "elasticity3d");
     delete cmesh;
@@ -92,7 +99,11 @@ TPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {
 
 // ── Assemble and solve ────────────────────────────────────────────────────
 void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
     strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
     TPZStepSolver<STATE> solver;

@@ -1746,6 +1746,25 @@ class TestProsaVsCodigoNaValidacao(unittest.TestCase):
         self.assertEqual(v["erros_semanticos"], [])
         self.assertTrue(v["nomes_ok"])
 
+    def test_include_citado_na_prosa_fora_do_bloco_nao_e_flagado(self):
+        resposta = (
+            "```cpp\n"
+            '#include "TPZLinearAnalysis.h"\n'
+            "int x = 0;\n"
+            "```\n\n"
+            'Note: `#include "pzanalysis.h"` was removed because that header does not exist.\n'
+        )
+        v = pipeline._verificar_resposta(
+            resposta,
+            whitelist={"TPZLinearAnalysis"},
+            headers_whitelist={"TPZLinearAnalysis.h"},
+            methods_whitelist=set(),
+            class_header_index={"TPZLinearAnalysis": "Analysis/TPZLinearAnalysis.h"},
+            class_methods_index={}, collisions={}, renames={}, legacy_classes=set(), destinos=set(),
+        )
+        self.assertEqual(v["includes"], {})
+        self.assertTrue(v["nomes_ok"])
+
     def test_classe_inexistente_da_pergunta_negada_em_prosa_nao_e_alucinacao(self):
         resposta = (
             "The class **TPZNavierStokes does not exist** in NeoPZ. "

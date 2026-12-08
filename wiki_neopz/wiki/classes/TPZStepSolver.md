@@ -32,3 +32,6 @@ Public methods (exact declarations from the header):
 - `int ClassId() const override`
 - `void Write(TPZStream &buf, int withclassid) const override`
 - `void Read(TPZStream &buf, void *context) override`
+
+Does NOT exist (common mistakes):
+- For iterative solvers (`SetCG`, `SetGMRES`, `SetBiCGStab`), NEVER pass the solver instance itself as its own preconditioner (e.g. `step.SetGMRES(..., step, ...)` causes infinite recursion!). Always create a separate preconditioner object first: `TPZStepSolver<STATE> precond; precond.SetJacobi(1, 0.0, 0); TPZStepSolver<STATE> step; step.SetGMRES(1000, 30, precond, 1e-10, 0); an.SetSolver(step);`.

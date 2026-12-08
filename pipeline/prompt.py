@@ -1,6 +1,8 @@
 import difflib
+import re
 from pathlib import Path
 
+from .config import INCLUDES_LIXO_CONHECIDOS
 from .correction import _sugerir_correcoes
 from .cpp_parser import find_tpz_classes_in_code
 from .validation import _descrever_enum_invalido
@@ -35,7 +37,7 @@ def _formatar_contexto(h_docs: list, e_docs: list, w_docs: list = None) -> str:
     return "\n\n---\n\n".join(partes)
 
 
-def _formatar_historico(historico: list, max_trocas: int = 3, max_chars_resposta: int = 1200) -> str:
+def _formatar_historico(historico: list, max_trocas: int = 3, max_chars_resposta: int = 4500) -> str:
     if not historico:
         return ""
     partes = []
@@ -47,6 +49,10 @@ def _formatar_historico(historico: list, max_trocas: int = 3, max_chars_resposta
     return (
         "\n\nCONVERSATION HISTORY (context only — the current task is at the end):\n"
         + "\n---\n".join(partes)
+        + "\n(NOTE: If the current task asks to modify, extend, or add features to a complete program "
+        "from the history above, output the COMPLETE updated C++ program — including main() and all "
+        "helper functions — inside ONE single ```cpp block. Do NOT split the answer into the previous "
+        "program plus a separate add-on snippet block.)"
     )
 
 
@@ -249,6 +255,29 @@ def _montar_prompt(
                 f"  - Do NOT write code using {lista_inex} and do NOT invent headers for them.\n"
                 f"  - Explain clearly that {lista_inex} does not exist in NeoPZ and suggest/use real NeoPZ classes from the context."
             )
+    if pergunta:
+        headers_lixo_pergunta = sorted({
+            m.group(0) for m in re.finditer(
+                r"\b(?:" + "|".join(re.escape(h) for h in INCLUDES_LIXO_CONHECIDOS) + r")\b",
+                pergunta, re.IGNORECASE,
+            )
+        })
+        if headers_lixo_pergunta:
+            lista_hdr = ", ".join(f'"{h}"' for h in headers_lixo_pergunta)
+            aviso_pergunta += (
+                f"\n\n⚠️ NON-EXISTENT UMBRELLA HEADER MENTIONED IN THE QUESTION:\n"
+                f"  - The header(s) {lista_hdr} DO NOT EXIST in NeoPZ — there is NO single umbrella header.\n"
+                f"  - MANDATORY FIRST SENTENCE: Begin your prose answer by explicitly stating that {lista_hdr} does NOT exist in NeoPZ and that there is no single umbrella header, then show the specific per-class headers instead."
+            )
+
+    lembrete_multiturno = ""
+    if historico:
+        lembrete_multiturno = (
+            "\nMULTI-TURN OUTPUT RULE: If this task modifies, extends, or adds features to a "
+            "complete program from the conversation history, update main() and any helper function "
+            "signatures directly inside ONE single ```cpp block containing the entire updated "
+            "program — NEVER emit a second ```cpp block.\n"
+        )
 
     return f"""{system_base}
 
@@ -285,7 +314,7 @@ INSTRUCTIONS:
   that an example was verified, that applies to THAT example, not to yours
 - Always answer in English
 
-{contexto}{_formatar_historico(historico)}{bloco_extra}{aviso_pergunta}{instrucao_correcao}
+{contexto}{_formatar_historico(historico)}{bloco_extra}{aviso_pergunta}{instrucao_correcao}{lembrete_multiturno}
 
 Task: {pergunta}
 

@@ -13,18 +13,22 @@
 #include "pzgmesh.h"                  // TPZGeoMesh
 #include "TPZGeoMeshTools.h"          // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"                // MMeshType::EQuadrilateral
+#include "TPZVTKGeoMesh.h"            // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"                  // TPZCompMesh
 #include "TPZMultiphysicsCompMesh.h"  // TPZMultiphysicsCompMesh
 #include "TPZNullMaterial.h"          // TPZNullMaterial (atomic meshes)
 #include "DarcyFlow/TPZMixedDarcyFlow.h"  // TPZMixedDarcyFlow (current API —
                                           // DarcyFlow/ family prefix)
 #include "TPZLinearAnalysis.h"        // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"          // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h"       // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"          // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"             // TPZStepSolver
 #include "pzmanvector.h"              // TPZManVector
 #include "pzfmatrix.h"                // TPZFMatrix
 #include "pzvec.h"                    // TPZVec
 #include "TPZVTKGenerator.h"          // TPZVTKGenerator (post-processing)
+#include <fstream>
+#include <iostream>
 #include <string>
 
 enum EMatid { ENone, EDomain, EBC };   // material ids: 0 is never used
@@ -44,10 +48,15 @@ int main() {
     constexpr int pOrder{1};
 
     TPZGeoMesh *gmesh           = CreateGMesh(8);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
     TPZCompMesh *cmeshFlux      = CreateFluxMesh(gmesh, dim, pOrder);
     TPZCompMesh *cmeshPressure  = CreatePressureMesh(gmesh, dim, pOrder);
     TPZMultiphysicsCompMesh *cmesh = CreateMultiphysicsMesh(gmesh, dim, pOrder,
                                                          cmeshFlux, cmeshPressure);
+    std::cout << "NEquations: " << cmesh->NEquations() << std::endl;
 
     TPZLinearAnalysis an(cmesh);
     SolveProblem(an, cmesh);
@@ -156,7 +165,11 @@ TPZMultiphysicsCompMesh *CreateMultiphysicsMesh(TPZGeoMesh *gmesh, int dim, int 
 // WARNING: the mixed system is a SADDLE POINT (indefinite) problem —
 // ECholesky does NOT work; use ELDLt (or ELU).
 void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
     strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
     TPZStepSolver<STATE> solver;

@@ -78,11 +78,19 @@ def _erros_de_build(stderr: str) -> list:
 def _ler_vtk(caminho: Path) -> dict:
     linhas = caminho.read_text(encoding="utf-8", errors="replace").split("\n")
     pontos, campos, i = 0, {}, 0
+    em_point_data = False
+    tem_point_data = False
     while i < len(linhas):
         tokens = linhas[i].split()
-        if (tokens[:1] == ["POINT_DATA"] or (tokens[:1] == ["POINTS"] and pontos == 0)) and len(tokens) >= 2:
+        if tokens[:1] == ["POINT_DATA"] and len(tokens) >= 2:
             pontos = int(tokens[1])
-        elif tokens[:1] in (["SCALARS"], ["VECTORS"]) and pontos:
+            em_point_data = True
+            tem_point_data = True
+        elif tokens[:1] == ["CELL_DATA"]:
+            em_point_data = False
+        elif tokens[:1] == ["POINTS"] and pontos == 0 and len(tokens) >= 2:
+            pontos = int(tokens[1])
+        elif em_point_data and tokens[:1] in (["SCALARS"], ["VECTORS"]) and pontos:
             nome, n = tokens[1], pontos * (1 if tokens[0] == "SCALARS" else 3)
             i += 1
             if i < len(linhas) and linhas[i].startswith("LOOKUP_TABLE"):
@@ -96,7 +104,7 @@ def _ler_vtk(caminho: Path) -> dict:
                             "max_abs": max(finitos, default=0.0)}
             continue
         i += 1
-    return {"pontos": pontos, "campos": campos}
+    return {"pontos": pontos, "campos": campos, "tem_point_data": tem_point_data}
 
 
 def _analisar_vtks(pasta: Path) -> dict:
@@ -120,9 +128,13 @@ def _codigo_pede_vtk(codigo: str) -> bool:
 
 
 def _checar_resultado(codigo: str, vtks: dict) -> list:
+    pede_solucao_vtk = _codigo_pede_vtk(codigo)
     if not vtks:
         return (["The code calls PostProcess/TPZVTKGenerator, but no .vtk file was written."]
-                if _codigo_pede_vtk(codigo) else [])
+                if pede_solucao_vtk else [])
+    if pede_solucao_vtk and not any(v.get("tem_point_data", bool(v.get("campos"))) for v in vtks.values()):
+        return ["The code calls PostProcess/TPZVTKGenerator, but no solution .vtk (POINT_DATA) was written "
+                "(missing AutoBuild()?)."]
     problemas = []
     for arquivo, info in vtks.items():
         if info["pontos"] == 0:
@@ -176,11 +188,13 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
     codigo_extraido = _extrair_blocos_codigo(resposta)
     with tempfile.TemporaryDirectory() as tmp:
         pasta_tmp = Path(tmp)
-        fonte, programa = pasta_tmp / "main.cpp", pasta_tmp / "programa"
+        fonte = pasta_tmp / "main.cpp"
+        programa = pasta_tmp / ("programa.exe" if os.name == "nt" else "programa")
         fonte.write_text(_montar_tu(codigo_extraido), encoding="utf-8")
+        extra_libs = ["-latomic"] if os.name == "nt" and biblioteca.suffix == ".a" else []
         cmd = [compilador, "-std=gnu++17", "-O0", "-w", *_definicoes(prefix), *includes,
                str(fonte), "-o", str(programa),
-               f"-Wl,-rpath,{biblioteca.parent}", str(biblioteca)]
+               f"-Wl,-rpath,{biblioteca.parent}", str(biblioteca), *extra_libs]
         try:
             build = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_BUILD)
         except subprocess.TimeoutExpired:
@@ -198,7 +212,7 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
             return {"status": "timeout", "saida": _ultimas_linhas(saida), "timeout_s": timeout}
 
         vtks = _analisar_vtks(pasta_tmp) if proc.returncode == 0 else {}
-        ignorar = {"main.cpp", "programa"} | entradas
+        ignorar = {"main.cpp", programa.name} | entradas
         resultado = {
             "saida":        _ultimas_linhas(proc.stdout + "\n" + proc.stderr),
             "arquivos":     sorted(p.name for p in pasta_tmp.iterdir()
@@ -217,6 +231,9 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
     elif proc.returncode < 0:
         resultado["status"] = "crash"
         resultado["sinal"] = signal.Signals(-proc.returncode).name
+    elif os.name == "nt" and (proc.returncode >= 0x80000000 or proc.returncode == 0x40000015):
+        resultado["status"] = "crash"
+        resultado["sinal"] = f"0x{proc.returncode:08X}"
     else:
         resultado["status"] = "erro_execucao"
     return resultado
@@ -229,8 +246,10 @@ def _execucao_falhou(execucao: dict) -> bool:
 def _trecho_fonte_neopz(caminho: str, linha: int):
     partes = Path(caminho).parts
     for i in range(len(partes)):
+        if Path(partes[i]).anchor:
+            continue
         candidato = _RAIZ_FONTE_NEOPZ.joinpath(*partes[i:])
-        if candidato.is_file():
+        if candidato.is_file() and candidato.is_relative_to(_RAIZ_FONTE_NEOPZ):
             break
     else:
         return None, None
@@ -286,7 +305,7 @@ def _instrucoes_cmake(resposta: str, nome: str = "neopz_app") -> str:
     if not _programa_completo(resposta):
         return ""
     prefix = _neopz_prefix()
-    neopz_dir = _dir_cmake(prefix) if prefix else "/path/to/neopz/lib/cmake/neopz"
+    neopz_dir = _dir_cmake(prefix).as_posix() if prefix else "/path/to/neopz/lib/cmake/neopz"
     compilador = _compilador_disponivel()
     cxx = f" \\\n      -DCMAKE_CXX_COMPILER={compilador}" if compilador else ""
     return (

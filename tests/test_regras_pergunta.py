@@ -230,6 +230,68 @@ class TestPerguntasDeDebugEComparacao(unittest.TestCase):
         self.assertEqual(_avisos(codigo, pergunta), [])
 
 
+class TestNovasRegrasSemanticas(unittest.TestCase):
+    def test_auto_precondicionador_em_stepsolver_e_reprovado(self):
+        codigo = (
+            "```cpp\n"
+            "TPZStepSolver<STATE> step;\n"
+            "step.SetGMRES(1000, 30, step, 1e-10, 0);\n"
+            "```\n"
+        )
+        avisos = _avisos(codigo, "Show a GMRES snippet")
+        self.assertTrue(any("own preconditioner" in a for a in avisos), avisos)
+
+    def test_precondicionador_separado_em_stepsolver_passa(self):
+        codigo = (
+            "```cpp\n"
+            "TPZStepSolver<STATE> precond;\n"
+            "precond.SetJacobi(1, 0.0, 0);\n"
+            "TPZStepSolver<STATE> step;\n"
+            "step.SetGMRES(1000, 30, precond, 1e-10, 0);\n"
+            "```\n"
+        )
+        self.assertEqual(_avisos(codigo, "Show a GMRES snippet"), [])
+
+    def test_postprocesserror_com_vetor_vazio_e_reprovado(self):
+        codigo = (
+            "```cpp\n"
+            "TPZVec<REAL> errors;\n"
+            "an.PostProcessError(errors);\n"
+            "```\n"
+        )
+        avisos = _avisos(codigo, "Compute L2 error")
+        self.assertTrue(any("Pre-allocate" in a for a in avisos), avisos)
+
+    def test_postprocesserror_com_vetor_prealocado_passa(self):
+        codigo = (
+            "```cpp\n"
+            "TPZManVector<REAL, 3> errors(3, 0.0);\n"
+            "an.PostProcessError(errors, false);\n"
+            "```\n"
+        )
+        self.assertEqual(_avisos(codigo, "Compute L2 error"), [])
+
+    def test_definegraphmesh_legado_em_codigo_e_reprovado(self):
+        codigo = (
+            "```cpp\n"
+            "an.DefineGraphMesh(2, scalnames, vecnames, \"out\");\n"
+            "an.PostProcess(1, 2);\n"
+            "```\n"
+        )
+        avisos = _avisos(codigo, "Write a snippet to export VTK")
+        self.assertTrue(any("TPZVTKGenerator" in a for a in avisos), avisos)
+
+    def test_evaluateerror_direto_em_codigo_e_reprovado(self):
+        codigo = (
+            "```cpp\n"
+            "TPZManVector<REAL, 3> errors(3, 0.0);\n"
+            "cmesh->EvaluateError(exactSol, errors, false);\n"
+            "```\n"
+        )
+        avisos = _avisos(codigo, "Compute exact L2 error")
+        self.assertTrue(any("PostProcessError" in a for a in avisos), avisos)
+
+
 class TestPedidoNoLoop(unittest.TestCase):
     def test_retry_recebe_a_divergencia_com_o_pedido(self):
         llm = _LLMFalso(CODIGO_CONTINUO, CODIGO_HDIV)

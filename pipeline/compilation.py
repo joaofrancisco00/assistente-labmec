@@ -68,7 +68,10 @@ _DIAG_ALUCINACAO = (
 _ARTEFATO_RECORTE_RE = re.compile(
     r"^'(?!TPZ)[^']+' was not declared in this scope"
     r"|use of undeclared identifier '(?!TPZ)"
-    r"|<expression error>")
+    r"|<expression error>"
+    r"|declaration of '~\s*TPZ\w+' as non-member"
+    r"|non-member function '[^']*' cannot have cv-qualifier"
+    r"|redefinition of '(?:class|struct) TPZ\w+'")
 
 _LINHA_ERRO_RE = re.compile(
     r'^[^\n]*?:\d+:(?:\d+:)?\s*(?:fatal\s+)?error:\s*(.+)$', re.MULTILINE)
@@ -195,9 +198,14 @@ def _compilar_codigo(resposta: str, timeout: int = TIMEOUT_COMPILACAO) -> dict:
         if (proc.returncode != 0 and not completo and len(blocos) > 1
                 and "redeclaration of" in proc.stderr):
             # Múltiplos blocos ilustrativos independentes (ex.: 2 exemplos em
-            # resposta explicativa que declaram `an` ou `matids`): recompila
-            # cada bloco no seu próprio escopo em vez de falhar por redeclaração.
-            procs = [_compilar_trecho(b) for b in blocos]
+            # resposta explicativa que declaram `an`, `cmesh` ou `matids`):
+            # recompila cada bloco no seu próprio escopo compartilhando os
+            # #include presentes na resposta inteira.
+            incs_comuns = "\n".join(
+                l.strip() for l in codigo.splitlines() if _INCLUDE_LINHA_RE.match(l)
+            )
+            procs = [_compilar_trecho(f"{incs_comuns}\n{b}" if incs_comuns else b)
+                     for b in blocos]
             if all(p.returncode == 0 for p in procs):
                 return {"status": "ok", "erros": [], "ignorados": 0}
             stderr_combinado = "\n".join(p.stderr for p in procs if p.returncode != 0)

@@ -325,11 +325,12 @@ def main():
           + ("" if not falhas else f"  ({falhas} FALHARAM)"))
     print("=" * 60)
 
+    modelo_usado = getattr(ctx.llm, "model", None) or getattr(ctx.llm, "model_name", OLLAMA_MODEL)
     saida = Path("logs") / f"eval_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     saida.parent.mkdir(parents=True, exist_ok=True)
     saida.write_text(json.dumps({
         "quando":    datetime.datetime.now().isoformat(timespec="seconds"),
-        "modelo":    OLLAMA_MODEL,
+        "modelo":    modelo_usado,
         "resultado": f"{total_checks - falhas}/{total_checks}",
         "casos":     resultados_eval,
     }, indent=2, ensure_ascii=False), encoding="utf-8")

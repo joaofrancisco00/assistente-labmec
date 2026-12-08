@@ -124,12 +124,13 @@ _BC_TIPO_RE = re.compile(r"CreateBC\s*\([^,()]+,[^,()]+,\s*(\w+)\s*,")
 
 
 def _bc_neumann(resposta: str) -> bool:
-    tipo = _BC_TIPO_RE.search(resposta)
+    limpo = _so_codigo(resposta)
+    tipo = _BC_TIPO_RE.search(limpo)
     if tipo is None:
         return False
     if tipo.group(1) == "1":
         return True
-    return re.search(rf"\b{tipo.group(1)}\s*(=\s*1\b|\{{\s*1\s*\}})", resposta) is not None
+    return re.search(rf"\b{tipo.group(1)}\s*(=\s*1\b|\{{\s*1\s*\}})", limpo) is not None
 
 
 def _refina_uniformemente(resposta: str) -> bool:
@@ -197,8 +198,11 @@ CASOS = [
             "sem_api_antiga":      lambda r: ("TPZDummyFunction" not in _so_codigo(r["resposta"])
                                               and "TPZMatPlaca2" not in _so_codigo(r["resposta"])
                                               and not r["classes_legado"]),
-            "esqueleto_completo":  lambda r: ("AutoBuild" in r["resposta"]
-                                              and "Assemble" in r["resposta"]),
+            "esqueleto_completo":  lambda r: (("AutoBuild" in r["resposta"]
+                                               or "CreateClassicH1ApproximationSpace" in r["resposta"]
+                                               or "CreateApproximationSpace" in r["resposta"])
+                                              and ("Assemble" in r["resposta"]
+                                                   or ".Run(" in r["resposta"])),
             "max_2_tentativas":    lambda r: r["tentativas"] <= 2,
         },
     },

@@ -83,3 +83,27 @@ rules:
     requer: null
     incompativel_com: 'CreateBC\s*\(\s*\w+\s*,\s*(-?\w+)\s*,[\s\S]*?\bCreateBC\s*\(\s*\w+\s*,\s*\1\s*,'
     aviso: "Each boundary condition inserted into TPZCompMesh MUST have a distinct material ID (e.g. EBCLeft = -1, EBCRight = -2, or EBCBottom/EBCRight/EBCTop/EBCLeft in matIds). Calling CreateBC twice with the same boundary material ID causes TPZCompMesh::InsertMaterialObject to abort at runtime (DebugStop: 'inserting material with matid which already exists')."
+
+  - nome: "Self-preconditioning in TPZStepSolver"
+    padrao: '\bSet(?:GMRES|CG|BiCGStab)\b'
+    requer: null
+    incompativel_com: '\b(\w+)\s*(?:\.|->)\s*Set(?:GMRES|CG|BiCGStab)\s*\([^;)]*\b\1\b'
+    aviso: "NEVER pass a TPZStepSolver instance as its own preconditioner (e.g. step.SetGMRES(..., step, ...) causes infinite recursion at runtime). Create a separate preconditioner object first: TPZStepSolver<STATE> precond; precond.SetJacobi(1, 0.0, 0); and pass precond to SetGMRES / SetCG / SetBiCGStab."
+
+  - nome: "Unallocated error vector in PostProcessError"
+    padrao: '\bPostProcessError\s*\('
+    requer: null
+    incompativel_com: '\bTPZ(?:Vec|ManVector)\s*<[^>]+>\s+(\w+)\s*;\s*(?:(?!\1\.Resize)[\s\S])*?\bPostProcessError\s*\(\s*\1\b'
+    aviso: "Pre-allocate the error vector with 3 entries BEFORE calling PostProcessError: TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false); — passing a default-constructed empty TPZVec<REAL> errors; aborts at runtime with DebugStop ('TPZCompMesh::EvaluateError error vector incompatible with material'). Keep using an.PostProcessError(errors, false) (do not replace it with cmesh->EvaluateError)."
+
+  - nome: "Legacy DefineGraphMesh in VTK export"
+    padrao: '\bDefineGraphMesh\s*\('
+    requer: null
+    incompativel_com: '\bDefineGraphMesh\s*\('
+    aviso: "DefineGraphMesh / PostProcess(resolution, dim) is the legacy VTK post-processing path. In current NeoPZ, export VTK results with TPZVTKGenerator (#include \"TPZVTKGenerator.h\"): TPZVec<std::string> fields = {\"Solution\", \"Derivative\"}; TPZVTKGenerator vtk(cmesh, fields, \"plotfile\", vtkRes); vtk.Do();"
+
+  - nome: "Direct EvaluateError instead of PostProcessError"
+    padrao: '(?:\.|->)\s*EvaluateError\s*\('
+    requer: null
+    incompativel_com: '(?:\.|->)\s*EvaluateError\s*\('
+    aviso: "Do NOT call cmesh->EvaluateError(...) directly (it aborts at runtime with DebugStop unless ElementSolution and error vector sizes are manually synchronized). Always compute exact L2/H1 errors through TPZLinearAnalysis: an.SetExact(exactSol, pOrder); TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);"

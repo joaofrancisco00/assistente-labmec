@@ -178,13 +178,13 @@ class TestCompilacaoDeVerdade(unittest.TestCase):
         self.assertEqual(r["status"], "ok", r["erros"])
 
     def test_multiplos_blocos_ilustrativos_com_redeclaracao_compilam_isolados(self):
-        # Resposta teórica com 2 mini-exemplos declarando a mesma variável `an`
+        # Resposta teórica com 2 mini-exemplos declarando a mesma variável `an`,
+        # com o #include apenas no primeiro bloco.
         resposta = (
             "Exemplo 1:\n\n```cpp\n"
             '#include "TPZLinearAnalysis.h"\n'
             "TPZLinearAnalysis an(cmesh);\n"
             "```\n\nExemplo 2:\n\n```cpp\n"
-            '#include "TPZLinearAnalysis.h"\n'
             "TPZLinearAnalysis an(cmesh);\n"
             "```\n"
         )

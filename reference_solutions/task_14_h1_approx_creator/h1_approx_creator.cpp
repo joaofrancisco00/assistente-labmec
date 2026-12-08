@@ -6,18 +6,21 @@
 #include "pzgmesh.h"               // TPZGeoMesh
 #include "TPZGeoMeshTools.h"       // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"             // MMeshType::ETriangular
+#include "TPZVTKGeoMesh.h"         // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"               // TPZCompMesh
 #include "TPZH1ApproxCreator.h"    // TPZH1ApproxCreator
 #include "TPZApproxCreator.h"      // ProblemType, HybridizationType
 #include "Poisson/TPZMatPoisson.h" // TPZMatPoisson<STATE>
 #include "TPZBndCondT.h"           // TPZBndCondT
 #include "TPZLinearAnalysis.h"     // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"       // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h"    // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"       // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"          // TPZStepSolver
 #include "pzmanvector.h"           // TPZManVector
 #include "pzfmatrix.h"             // TPZFMatrix
 #include "pzvec.h"                 // TPZVec
 #include "TPZVTKGenerator.h"       // TPZVTKGenerator
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -35,6 +38,10 @@ int main() {
 
     TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMeshOnGrid(
         dim, minX, maxX, matIds, nDivs, MMeshType::ETriangular, true);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
 
     TPZH1ApproxCreator h1Creator(gmesh);
     // SetProbType is MANDATORY — omitting it triggers DebugStop at runtime
@@ -61,7 +68,11 @@ int main() {
     std::cout << "NEquations: " << cmesh->NEquations() << '\n';
 
     TPZLinearAnalysis an(cmesh);
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
     strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
 
