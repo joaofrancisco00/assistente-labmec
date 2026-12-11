@@ -106,12 +106,12 @@
    "grupo": "teoria",
    "caso": "t_skyline_nsym_newton",
    "pertinencia": 5,
-   "correcao": 5,
+   "correcao": 4,
    "explicacao": 5,
    "tamanho_foco": 4,
    "limpeza": 5,
-   "nota_geral": 5.0,
-   "comentario": "Excelente: explica o mecanismo (Zero() nao limpa fDecomposed), da o loop corrigido e o aviso sobre a skyline simetrica, sem citar fonte. O validador acusou TPZSkylineNSymMatrix como inexistente, mas a classe existe (falso positivo, gastou um retry)."
+   "nota_geral": 4.5,
+   "comentario": "Explica bem o mecanismo (Zero() nao limpa fDecomposed), da o loop corrigido e nao cita fonte. Mas cita 'TPZSkylineNSymMatrix' na prosa: a classe se chama TPZSkylNSymMatrix (o validador acertou ao acusar)."
   },
   {
    "grupo": "teoria",
@@ -254,7 +254,7 @@
    "tamanho_foco": 4,
    "limpeza": 5,
    "nota_geral": 1.5,
-   "comentario": "Continua nao compilando: chama an.EigenSolver() (nao existe) e usa TPZVec<STATE> em vez de TPZVec<CSTATE>. A explicacao bem escrita descreve um codigo que nao funciona, o que pode enganar mais."
+   "comentario": "Continua nao compilando: chama an.EigenSolver() sem o <STATE> (o metodo e template) e usa TPZVec<STATE> em vez de TPZVec<CSTATE>. A explicacao bem escrita descreve um codigo que nao funciona, o que pode enganar mais."
   },
   {
    "grupo": "codigo",
@@ -293,12 +293,12 @@
    "grupo": "codigo",
    "caso": "eigen_esparso_neopz",
    "pertinencia": 4,
-   "correcao": 2,
+   "correcao": 5,
    "explicacao": 4,
    "tamanho_foco": 5,
    "limpeza": 5,
-   "nota_geral": 2.5,
-   "comentario": "Piorou: nao compila (TPZSkylineStructMatrix usado fora do #else em que o header foi incluido). A explicacao e boa, mas o trecho quebra justamente no build sem Eigen."
+   "nota_geral": 4.5,
+   "comentario": "Correto: includes e uso sob a mesma condicao, com fallback skyline. O erro de compilacao era do verificador, que deixava o bloco #if/#else de includes dentro do main() gerado (corrigido depois)."
   },
   {
    "grupo": "codigo",

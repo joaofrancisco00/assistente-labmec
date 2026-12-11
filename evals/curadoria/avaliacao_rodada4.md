@@ -10,17 +10,17 @@ sem cache. Avaliadas pela mesma rubrica (`rubrica.md`) e do mesmo jeito da rodad
 | | Geral | Pertinencia | Correcao | Explicacao | Tamanho | Limpeza |
 |---|---:|---:|---:|---:|---:|---:|
 | Teoria r3 | 4.22 | 4.89 | 4.22 | 4.33 | 4.67 | 4.06 |
-| Teoria r4 | **4.53** | 4.89 | 4.39 | 4.56 | 4.83 | 4.94 |
+| Teoria r4 | **4.50** | 4.89 | 4.33 | 4.56 | 4.83 | 4.94 |
 | Codigo r3 | 4.07 | 4.73 | 4.33 | 3.53 | 4.13 | 4.73 |
-| Codigo r4 | **4.43** | 4.80 | 4.33 | 4.73 | 4.33 | 5.00 |
+| Codigo r4 | **4.57** | 4.80 | 4.53 | 4.73 | 4.33 | 5.00 |
 | Total r3 | 4.15 | 4.82 | 4.27 | 3.97 | 4.42 | 4.36 |
-| Total r4 | **4.48** | 4.85 | 4.36 | 4.64 | 4.61 | 4.97 |
+| Total r4 | **4.53** | 4.85 | 4.42 | 4.64 | 4.61 | 4.97 |
 
 Checks: teoria 44/45 nas duas rodadas (r3 falhava sem_wrapper_gmsh por causa do
 regex; r4 falha t_logger/log4cxx), codigo 87/90 nas duas (autovalores_lapack).
 
-Distribuicao da nota geral na r4: 5.0 (17) · 4.5 (11) · 4.0 (1) · 3.0 (1) ·
-2.5 (2) · 1.5 (1). Na r3 eram 3 notas 5.0.
+Distribuicao da nota geral na r4: 5.0 (16) · 4.5 (13) · 4.0 (1) · 3.0 (1) ·
+2.5 (1) · 1.5 (1). Na r3 eram 3 notas 5.0.
 
 ## O que as correcoes resolveram
 
@@ -38,12 +38,10 @@ Distribuicao da nota geral na r4: 5.0 (17) · 4.5 (11) · 4.0 (1) · 3.0 (1) ·
 1. **t_logger (4.0 -> 3.0, falha no check log4cxx)**: manda guardar o proprio
    `#include "pzlog.h"` com `#ifdef PZ_LOG`. Como PZ_LOG vem de pz_config.h, o log
    nunca liga. Nao cita USING_LOG4CXX. (A resposta c_logger_portatil diz o certo.)
-2. **eigen_esparso_neopz (3.5 -> 2.5)**: nao compila; usa TPZSkylineStructMatrix
-   fora do `#else` em que incluiu o header.
-3. **t_eigen_no_neopz (3.0 -> 2.5)**: a frase nova da wiki nao chegou a resposta;
+2. **t_eigen_no_neopz (3.0 -> 2.5)**: a frase nova da wiki nao chegou a resposta;
    continua dizendo que TPZKrylovEigenSolver/TPZEigenAnalysis usam Eigen e agora
    ainda poe os includes deles sob `#ifdef PZ_USING_EIGEN`.
-4. Leves (-0.5): t_json_comentarios ficou sem o programa de exemplo (ainda boa);
+3. Leves (-0.5): t_json_comentarios ficou sem o programa de exemplo (ainda boa);
    gmsh_em_memoria e gmsh_api justificam ELDLt "porque a matriz e SPD" na secao
    nova "Non-obvious choices" (para SPD o natural seria Cholesky). A secao nova
    traz justificativas inventadas de vez em quando.
@@ -52,9 +50,9 @@ Distribuicao da nota geral na r4: 5.0 (17) · 4.5 (11) · 4.0 (1) · 3.0 (1) ·
 
 | Caso | Nota | Problema |
 |---|---:|---|
-| autovalores_lapack | 1.5 | nao compila (an.EigenSolver() nao existe, TPZVec<STATE> em vez de CSTATE) |
+| autovalores_lapack | 1.5 | nao compila (an.EigenSolver() sem `<STATE>`, TPZVec<STATE> em vez de CSTATE) |
 | t_eigen_no_neopz | 2.5 | confunde a biblioteca Eigen com as classes de autovalor |
-| eigen_esparso_neopz | 2.5 | nao compila no build sem Eigen |
+| t_logger | 3.0 | poe o `#include "pzlog.h"` dentro de `#ifdef PZ_LOG` |
 
 ## Acoes sugeridas
 
@@ -66,7 +64,16 @@ Distribuicao da nota geral na r4: 5.0 (17) · 4.5 (11) · 4.0 (1) · 3.0 (1) ·
   de entrar no card de TPZEigenAnalysis/TPZKrylovEigenSolver.
 - Pedir no prompt que "Non-obvious choices" so apareca quando houver escolha real,
   para evitar justificativa inventada.
-- Validador: TPZSkylineNSymMatrix existe (Matrix/) mas foi acusado como classe
-  inexistente em t_skyline_nsym_newton (gastou um retry).
+
+## Errata (revisao depois da primeira versao)
+
+- **eigen_esparso_neopz** passou de 2.5 para 4.5: o codigo estava certo. O erro
+  "'TPZSkylineStructMatrix' was not declared" vinha do verificador, que deixava o
+  bloco `#if/#else` so de includes dentro do `main()` gerado para o trecho.
+- **t_skyline_nsym_newton** passou de 5.0 para 4.5: o validador acertou ao acusar
+  `TPZSkylineNSymMatrix`, que nao existe (a classe e `TPZSkylNSymMatrix`); a
+  primeira versao chamava isso de falso positivo.
+- **autovalores_lapack**: `EigenSolver()` existe, mas e template; o erro e chamar
+  sem `<STATE>`.
 
 Notas e comentarios por resposta em `avaliacao_rodada4.json`.
