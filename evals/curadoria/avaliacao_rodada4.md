@@ -70,3 +70,21 @@ Distribuicao da nota geral na r4: 5.0 (17) · 4.5 (11) · 4.0 (1) · 3.0 (1) ·
   inexistente em t_skyline_nsym_newton (gastou um retry).
 
 Notas e comentarios por resposta em `avaliacao_rodada4.json`.
+
+## O que foi feito depois da rodada 4
+
+- Autovalores: o mapa de intencao nao poe mais `TPZEigenAnalysis` no contexto
+  (ele puxava o modelo para `an.EigenSolver()`), e duas regras semanticas novas
+  exigem `TPZVec<CSTATE>` e o fluxo `SetMatrixA/SetMatrixB` com K e M montadas.
+- Eigen x autovalor: perguntas sobre a biblioteca Eigen ("USING_EIGEN", "Eigen
+  library", "use Eigen") agora trazem `TPZEigenSparseMatrix` e
+  `TPZSSpStructMatrix`, nao as classes de autovalor.
+- Log: `utilities.md` diz que `#include "pzlog.h"` fica fora do `#ifdef PZ_LOG`,
+  e uma regra semantica acusa o include dentro da guarda.
+- Snippet do Eigen esparso: regra semantica para o `pzskylstrmatrix.h` so no
+  `#else` (o header existe em todo build).
+- Fechamento dos programas: o system prompt pede so justificativas certas
+  (ECholesky exige SPD; ELDLt tambem serve para simetrica indefinida).
+- Correcao desta avaliacao: o validador estava certo em t_skyline_nsym_newton.
+  `TPZSkylineNSymMatrix` nao existe; a classe e `TPZSkylNSymMatrix`
+  (`Matrix/pzskylnsymmat.h`).

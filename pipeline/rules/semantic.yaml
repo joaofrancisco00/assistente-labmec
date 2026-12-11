@@ -169,6 +169,30 @@ rules:
     incompativel_com: null
     aviso: "TPZLogger and the LOGPZ_DEBUG/LOGPZ_INFO macros exist only when NeoPZ was built with USING_LOG4CXX=ON (PZ_LOG in pz_config.h). Declare the logger and log inside #ifdef PZ_LOG ... #endif, testing logger.isDebugEnabled() first; LOGPZ_WARN/ERROR/FATAL work in both builds."
 
+  - nome: "TPZLogger - pzlog.h outside the PZ_LOG guard"
+    padrao: 'pzlog\.h'
+    requer: null
+    incompativel_com: '#\s*if(?:def)?\s*\(?\s*(?:defined\s*\(?\s*)?PZ_LOG\b[^\n]*\n(?:[^\n]*\n){0,3}?[ \t]*#\s*include\s*[<"]pzlog\.h'
+    aviso: "Include pzlog.h UNCONDITIONALLY, before any #ifdef PZ_LOG: the header exists in every NeoPZ build and it is what brings PZ_LOG in (through pz_config.h). With the include inside #ifdef PZ_LOG the macro is never defined and the logging never turns on. Only the logger declaration and the LOGPZ_DEBUG/INFO calls go inside #ifdef PZ_LOG."
+
+  - nome: "Skyline fallback - header always available"
+    padrao: '\bTPZSkylineStructMatrix\b'
+    requer: null
+    incompativel_com: '#\s*else[^\n]*\n(?:[^\n]*\n){0,2}?[ \t]*#\s*include\s*[<"]pzskylstrmatrix\.h'
+    aviso: "pzskylstrmatrix.h exists in every NeoPZ build: include it unconditionally, outside the #if/#else. Only the headers of optional packages (TPZSSpStructMatrixMumps.h, TPZLapackEigenSolver.h) go inside the PZ_USING_* guard, and every use of a class must be in the same branch as its include."
+
+  - nome: "LAPACK eigen solver - complex eigenvalues"
+    padrao: '\bTPZLapackEigenSolver\b'
+    requer: 'TPZ(?:Man)?Vec\s*<\s*CSTATE\b'
+    incompativel_com: null
+    aviso: "TPZLapackEigenSolver returns the eigenvalues as complex numbers: declare them as TPZVec<CSTATE> w (or TPZManVector<CSTATE>) and read w[i].real(). TPZVec<STATE> does not compile with Solve(w)."
+
+  - nome: "LAPACK eigen solver - assembled matrices"
+    padrao: '\bTPZLapackEigenSolver\b'
+    requer: '\bSetMatrixA\s*\('
+    incompativel_com: '\.EigenSolver\s*\(\s*\)'
+    aviso: "To solve K x = lambda M x with TPZLapackEigenSolver: assemble K and M as dense matrices (TPZLinearAnalysis an(cmesh, RenumType::ENone) + TPZFStructMatrix<STATE>, an.Assemble(), then copy an.MatrixSolver<STATE>().Matrix()), one mesh for each; then eig.SetAsGeneralised(true); eig.SetMatrixA(new TPZFMatrix<STATE>(K)); eig.SetMatrixB(new TPZFMatrix<STATE>(M)); eig.Solve(w) with TPZVec<CSTATE> w. Do not drive it through TPZEigenAnalysis (that path needs a TPZMatGeneralisedEigenVal material, which TPZMatPoisson is not)."
+
   - nome: "TPZMatWithMem - create functions with memory"
     padrao: '\bTPZMatWithMem\s*<'
     requer: 'SetAllCreateFunctions\w*WithMem\s*\('
