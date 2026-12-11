@@ -24,4 +24,5 @@ Public methods (exact declarations from the header):
 - `void CheckSetupConsistency() override`
 
 Does NOT exist (common mistakes):
+- Static condensation of a mixed problem: call `hdivCreator.SetShouldCondense(true);` (from `TPZApproxCreator`) BEFORE `CreateApproximationSpace()`; it groups and condenses the element-internal flux unknowns. Materials and boundary conditions go into the CREATOR before that call: `hdivCreator.InsertMaterialObject(mat); hdivCreator.InsertMaterialObject(bc);` — never into the multiphysics mesh afterwards. Typical setup: `TPZHDivApproxCreator hdivCreator(gmesh); hdivCreator.SetProbType(ProblemType::EDarcy); hdivCreator.SetDefaultOrder(pOrder); hdivCreator.SetShouldCondense(true); ... TPZMultiphysicsCompMesh *cmesh = hdivCreator.CreateApproximationSpace();`.
 - Set polynomial order with `hdivCreator.SetDefaultOrder(pOrder);` (`HdivFamily()` is a getter taking 0 args; to change family call `SetHdivFamily(HDivFamily::EHDivStandard)` with values from `TPZEnumApproxFamily.h`: `EHDivStandard`, `EHDivConstant`, `EHDivKernel`).

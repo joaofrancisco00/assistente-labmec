@@ -135,10 +135,14 @@ def extrair_publicos(linhas: list, nome: str) -> list:
 
 
 _NOTAS_CARDS = {
+    "TPZInterpolationSpace": [
+        "To change the polynomial order of ONE computational element after `AutoBuild()`: `TPZInterpolationSpace *isp = dynamic_cast<TPZInterpolationSpace *>(cel); isp->PRefine(newOrder);` then, after the loop, `cmesh->ExpandSolution();`. `SetPreferredOrder` only records the preferred order used when connects are created — it does NOT change an element that already exists. The element center for a selection test: `TPZManVector<REAL, 3> qsi(gel->Dimension()), xc(3); gel->CenterPoint(gel->NSides() - 1, qsi); gel->X(qsi, xc);`.",
+    ],
     "TPZVTKGenerator": [
         "`SetSolution`, `Generate`, `Write`, `Export` do NOT exist — the solution is already stored in `TPZCompMesh` after `an.Solve()`; pass `an.Mesh()` (or `cmesh`) to the constructor and call `vtk.Do()`.",
     ],
     "TPZGeoMesh": [
+        "Evaluate the solution at a physical point x (element unknown): `const int dim = 2; TPZManVector<REAL, 3> x = {0.5, 0.5, 0.}, qsi(dim, 0.); int64_t start = 0; while (gmesh->Element(start)->Dimension() != dim) start++; TPZGeoEl *gel = gmesh->FindElement(x, qsi, start, dim);` — returns the element of dimension `targetDim` that contains x and fills `qsi` with its parametric coordinates. `start` MUST be the index of an element of dimension `dim` (starting from a boundary element triggers `DebugStop`). Then `TPZCompEl *cel = gel->Reference(); TPZManVector<STATE, 3> sol(1); cel->Solution(qsi, cel->Material()->VariableIndex(\"Solution\"), sol);` (`cmesh->LoadReferences()` first if the geometric mesh is shared by several computational meshes). `Locate`, `FindPoint`, `PointLocation` do NOT exist.",
         "`NodeVec().PushBack`, `NodeVec().Append`, `ElementVec().PushBack`, `AddNode`, `AddElement` do NOT exist, and `CreateUniqueNodeId()` does NOT allocate a node in `NodeVec()`.",
         "To add a node: `int64_t idx = gmesh->NodeVec().AllocateNewElement(); gmesh->NodeVec()[idx].Initialize(coord, *gmesh);`.",
         "To create an element: `int64_t elIdx = -1; gmesh->CreateGeoElement(ETriangle, nodeIndices, matId, elIdx);` (4 args; 1st arg is `MElementType` such as `ETriangle` or `EQuadrilateral` from `pzeltype.h`, NEVER `TPZTriangle::ClassId()`; 4th arg is an `int64_t` variable by reference, NEVER `-1`).",
@@ -155,6 +159,7 @@ _NOTAS_CARDS = {
         "For position-dependent (non-constant) boundary conditions, call `bc->SetForcingFunctionBC(bcFunc, pOrder);` where `bcFunc` takes 3 arguments: `[](const TPZVec<REAL> &loc, TPZVec<STATE> &val, TPZFMatrix<STATE> &deriv) { val[0] = ...; }`. (`SetForcingFunction` with 2 args is for domain materials, NOT `TPZBndCondT`).",
     ],
     "TPZHDivApproxCreator": [
+        "Static condensation of a mixed problem: call `hdivCreator.SetShouldCondense(true);` (from `TPZApproxCreator`) BEFORE `CreateApproximationSpace()`; it groups and condenses the element-internal flux unknowns. Materials and boundary conditions go into the CREATOR before that call: `hdivCreator.InsertMaterialObject(mat); hdivCreator.InsertMaterialObject(bc);` — never into the multiphysics mesh afterwards. Typical setup: `TPZHDivApproxCreator hdivCreator(gmesh); hdivCreator.SetProbType(ProblemType::EDarcy); hdivCreator.SetDefaultOrder(pOrder); hdivCreator.SetShouldCondense(true); ... TPZMultiphysicsCompMesh *cmesh = hdivCreator.CreateApproximationSpace();`.",
         "Set polynomial order with `hdivCreator.SetDefaultOrder(pOrder);` (`HdivFamily()` is a getter taking 0 args; to change family call `SetHdivFamily(HDivFamily::EHDivStandard)` with values from `TPZEnumApproxFamily.h`: `EHDivStandard`, `EHDivConstant`, `EHDivKernel`).",
     ],
     "TPZLogger": [
@@ -172,6 +177,7 @@ _NOTAS_CARDS = {
         "`SolveEigenProblem(A, w)` / `SolveGeneralisedEigenProblem(A, B, w)` are protected. Public flow: `eig.SetMatrixA(new TPZFMatrix<STATE>(K)); eig.SetMatrixB(new TPZFMatrix<STATE>(M)); eig.SetAsGeneralised(true); TPZVec<CSTATE> w; eig.Solve(w);` (eigenvalues are complex: `CSTATE`).",
     ],
     "TPZGeoMeshTools": [
+        "1D mesh on [x0, x1] with n elements: `TPZManVector<int, 3> matIds = {EDomain, EBCLeft, EBCRight}; TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMesh1D(0., 1., n, matIds, true);` (matids has 3 entries with boundary point elements, 1 without; it leaves `gmesh->Dimension()` at -1, so call `gmesh->SetDimension(1);` or pass the dimension explicitly). NEVER `CreateGeoMeshOnGrid(1, ...)` and NEVER `MMeshType::ENoType`.",
         "`CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, use `TPZGeoMeshTools::CreateGeoMesh1D(...)` or allocate nodes manually (`gmesh->NodeVec().AllocateNewElement()`) and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.",
     ],
     "TPZLinearAnalysis": [
@@ -179,6 +185,11 @@ _NOTAS_CARDS = {
         "To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and **pre-allocate `errors` with size 3**: `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist). **CRITICAL:** passing an empty `TPZVec<REAL> errors;` crashes at runtime with `DebugStop` (`nerrors 3 true_error.NElements 0`).",
     ],
     "TPZMatPoisson": [
+        "Boundary condition types of `mat->CreateBC(mat, bcId, type, val1, val2)` in `TPZMatPoisson` (from `ContributeBC`): **0 = Dirichlet** u = val2[0], imposed by penalty (`TPZMaterial::fBigNumber`); val1 is not used. **1 = Neumann**: prescribed normal flux k du/dn = val2[0] added to the load vector; val1 is not used. **2**: penalty-based and incomplete in `TPZMatPoisson` (it multiplies `fBigNumber` by val1 and falls through to a 'not implemented' message), so it is NOT a usable Robin condition: for a Robin/mixed condition derive your own material and override `ContributeBC`. val1 is a `TPZFMatrix<STATE>(1, 1, 0.)` and val2 a `TPZManVector<STATE, 1>` (a `TPZFMatrix` val2 does not compile).",
+        "Dirichlet penalty: the value is `TPZMaterial::fBigNumber` (a per-material member, default 1e11 for double). Change it with the public setter on the DOMAIN material before building the mesh: `mat->SetBigNumber(1e8);` (`BigNumber()` reads it). No derived class is needed.",
+        "Integration order: `SetForcingFunction(f, pOrder)` — the 2nd argument is the polynomial order of the source used to raise the quadrature: the element integrates with roughly p_element + pOrder (`IntegrationRuleOrder`). For a non-polynomial source (sin, exp) pass a higher value, e.g. `mat->SetForcingFunction(f, 6);`. Same for `bc->SetForcingFunctionBC(g, pOrder)` and `mat->SetExactSol(u, pOrder)`. Raising the element order p also raises it, but costs extra unknowns.",
+        "VTK / `Solution` variable names: `\"Solution\"` (scalar u) and `\"Derivative\"` (gradient vector) — e.g. `TPZVec<std::string> fields = {\"Solution\", \"Derivative\"};`. `\"Sol\"`, `\"State\"`, `\"Flux\"`, `\"Pressure\"` do NOT exist for `TPZMatPoisson`.",
+        "`TPZMatPoisson` solves only -div(grad u) = f (diffusion scaled by `SetScaleFactor`), with no convection or reaction term and no diffusion coefficient setter: for convection-diffusion derive your own material from `TPZMatPoisson<STATE>` and override `Contribute` using the real shape data (`data.phi`, `data.dphix` converted with `TPZAxesTools<REAL>::Axes2XYZ`), never placeholder zeros.",
         "Inherits `SetForcingFunction`, `CreateBC` from `TPZMaterialT`/`TPZMatBase` and `SetExactSol` from `TPZMatErrorSingleSpace<STATE>`; exact errors are computed via `TPZLinearAnalysis::SetExact(...)` + `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (always pre-allocate `errors` with size 3).",
     ],
     "TPZDarcyFlow": [
@@ -203,6 +214,8 @@ _NOTAS_CARDS = {
         "`TPZStructMatrix` is an **abstract** base class — NEVER declare `TPZStructMatrix strmat(cmesh);`. Instantiate a concrete matrix such as `TPZSkylineStructMatrix<STATE> strmat(cmesh);` or `TPZSpStructMatrix<STATE> strmat(cmesh);` and configure `TPZEquationFilter filter(cmesh->NEquations()); filter.SetActiveEquations(activeEqs); strmat.EquationFilter() = filter;`.",
     ],
     "TPZStructMatrix": [
+        "Non-symmetric systems (convection, non-symmetric Newton Jacobian): `TPZSkylineNSymStructMatrix<STATE> strmat(cmesh);` (`#include \"TPZSkylineNSymStructMatrix.h\"`, always available) with `solver.SetDirect(ELU)`; or `TPZSpStructMatrix<STATE>` (`#include \"TPZSpStructMatrix.h\"`, sparse; a direct LU solve needs MKL/Pardiso); `TPZFStructMatrix<STATE>` (dense, small problems) and `TPZBandStructMatrix<STATE>` (`pzbstrmatrix.h`, banded) also take ELU. `TPZSkylineStructMatrix` and `TPZSSpStructMatrix` are SYMMETRIC storage: never pair them with a non-symmetric operator. ECholesky/ELDLt assume symmetry.",
+        "Pass the structural matrix by reference: `an.SetStructuralMatrix(strmat);` — NEVER `an.SetStructuralMatrix(&strmat)` with a stack object (the pointer overload takes ownership through `TPZAutoPointer` and frees it twice).",
         "Abstract base class — NEVER instantiate `TPZStructMatrix` directly. Use concrete subclasses: `TPZSkylineStructMatrix<STATE>` (symmetric), `TPZSkylineNSymStructMatrix<STATE>` (non-symmetric), `TPZSpStructMatrix<STATE>` (general sparse), or `TPZSSpStructMatrix<STATE>` (symmetric sparse).",
     ],
     "TPZVTKGeoMesh": [

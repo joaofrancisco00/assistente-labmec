@@ -34,4 +34,6 @@ Public methods (exact declarations from the header):
 - `void Write(TPZStream& buf, int withclassid) const override`
 
 Does NOT exist (common mistakes):
+- Non-symmetric systems (convection, non-symmetric Newton Jacobian): `TPZSkylineNSymStructMatrix<STATE> strmat(cmesh);` (`#include "TPZSkylineNSymStructMatrix.h"`, always available) with `solver.SetDirect(ELU)`; or `TPZSpStructMatrix<STATE>` (`#include "TPZSpStructMatrix.h"`, sparse; a direct LU solve needs MKL/Pardiso); `TPZFStructMatrix<STATE>` (dense, small problems) and `TPZBandStructMatrix<STATE>` (`pzbstrmatrix.h`, banded) also take ELU. `TPZSkylineStructMatrix` and `TPZSSpStructMatrix` are SYMMETRIC storage: never pair them with a non-symmetric operator. ECholesky/ELDLt assume symmetry.
+- Pass the structural matrix by reference: `an.SetStructuralMatrix(strmat);` — NEVER `an.SetStructuralMatrix(&strmat)` with a stack object (the pointer overload takes ownership through `TPZAutoPointer` and frees it twice).
 - Abstract base class — NEVER instantiate `TPZStructMatrix` directly. Use concrete subclasses: `TPZSkylineStructMatrix<STATE>` (symmetric), `TPZSkylineNSymStructMatrix<STATE>` (non-symmetric), `TPZSpStructMatrix<STATE>` (general sparse), or `TPZSSpStructMatrix<STATE>` (symmetric sparse).

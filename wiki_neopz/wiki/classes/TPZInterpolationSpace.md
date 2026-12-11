@@ -67,3 +67,6 @@ Public methods (exact declarations from the header):
 - `virtual void Write(TPZStream &buf, int withclassid) const override`
 - `virtual void Read(TPZStream &buf, void *context) override`
 - `void BuildTransferMatrix(TPZInterpolationSpace &coarsel, TPZTransform<> &t, TPZTransfer<STATE> &transfer)`
+
+Does NOT exist (common mistakes):
+- To change the polynomial order of ONE computational element after `AutoBuild()`: `TPZInterpolationSpace *isp = dynamic_cast<TPZInterpolationSpace *>(cel); isp->PRefine(newOrder);` then, after the loop, `cmesh->ExpandSolution();`. `SetPreferredOrder` only records the preferred order used when connects are created — it does NOT change an element that already exists. The element center for a selection test: `TPZManVector<REAL, 3> qsi(gel->Dimension()), xc(3); gel->CenterPoint(gel->NSides() - 1, qsi); gel->X(qsi, xc);`.

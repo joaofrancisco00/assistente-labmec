@@ -64,6 +64,7 @@ Public methods (exact declarations from the header):
 - `int Dimension()`
 
 Does NOT exist (common mistakes):
+- Evaluate the solution at a physical point x (element unknown): `const int dim = 2; TPZManVector<REAL, 3> x = {0.5, 0.5, 0.}, qsi(dim, 0.); int64_t start = 0; while (gmesh->Element(start)->Dimension() != dim) start++; TPZGeoEl *gel = gmesh->FindElement(x, qsi, start, dim);` — returns the element of dimension `targetDim` that contains x and fills `qsi` with its parametric coordinates. `start` MUST be the index of an element of dimension `dim` (starting from a boundary element triggers `DebugStop`). Then `TPZCompEl *cel = gel->Reference(); TPZManVector<STATE, 3> sol(1); cel->Solution(qsi, cel->Material()->VariableIndex("Solution"), sol);` (`cmesh->LoadReferences()` first if the geometric mesh is shared by several computational meshes). `Locate`, `FindPoint`, `PointLocation` do NOT exist.
 - `NodeVec().PushBack`, `NodeVec().Append`, `ElementVec().PushBack`, `AddNode`, `AddElement` do NOT exist, and `CreateUniqueNodeId()` does NOT allocate a node in `NodeVec()`.
 - To add a node: `int64_t idx = gmesh->NodeVec().AllocateNewElement(); gmesh->NodeVec()[idx].Initialize(coord, *gmesh);`.
 - To create an element: `int64_t elIdx = -1; gmesh->CreateGeoElement(ETriangle, nodeIndices, matId, elIdx);` (4 args; 1st arg is `MElementType` such as `ETriangle` or `EQuadrilateral` from `pzeltype.h`, NEVER `TPZTriangle::ClassId()`; 4th arg is an `int64_t` variable by reference, NEVER `-1`).
