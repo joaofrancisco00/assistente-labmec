@@ -165,6 +165,22 @@ MAPA_INTENCAO_CLASSE = {
     r"\bmetis\b|\bemetis\b|renumber|renumera": ["TPZLinearAnalysis", "TPZAnalysis"],
     r"\bmumps\b|pardiso|\bmkl\b": ["TPZSSpStructMatrix", "TPZSkylineStructMatrix"],
     r"\beigen\s*3\b|\beigen::|<eigen/|eigen\s+(?:library|matri)": ["TPZFMatrix", "TPZFStructMatrix"],
+    # Padrões dos projetos LabMeC (receitas task_20..23 e code/utilities.md)
+    r"tpzmatcombinedspaces|combined[\s-]*spaces?|multiphysic\w*\s+material|material\s+multif[íi]sico|\bdatavec\b": [
+        "TPZMatCombinedSpacesT", "TPZMatBase", "TPZMultiphysicsCompMesh", "TPZMixedDarcyFlow",
+    ],
+    r"newton|non-?linear|n[ãa]o[- ]linear|time[\s-]*step|transient|transiente|implicit\s+euler|tpzmatwithmem|setupdatemem": [
+        "TPZMatWithMem", "TPZLinearAnalysis", "TPZSkylineNSymStructMatrix",
+    ],
+    r"(?:h[\s-]*|mesh\s+)?convergence\s+(?:study|rates?|tests?|order|analysis)|estudo\s+de\s+converg[êe]ncia|error\s+rates?|taxas?\s+de\s+(?:erro|converg)|tlaplaceexample|analytic\s+solution|tpzanalyticsolution|manufactured": [
+        "TLaplaceExample1", "TPZAnalyticSolution", "TPZLinearAnalysis",
+    ],
+    r"grefdbase|refpattern|ref(?:inement)?\s+pattern|hanging\s+nodes?|n[óo]s?\s+pendentes|local\w*\s+refin|refin\w*\s+local|adaptiv": [
+        "TPZRefPatternDataBase", "TPZRefPatternTools", "TPZGeoEl",
+    ],
+    r"tpzfnmatrix|tpzmanvector|tpzlogger|\bpz_log\b|log4cxx|logpz_|tpzsimpletimer|\btimer\b|cron[ôo]metro": [
+        "TPZFNMatrix", "TPZLogger", "TPZSimpleTimer",
+    ],
 }
 
 HEADERS_SISTEMA = {"math.h", "stdio.h", "stdlib.h", "string.h", "assert.h",

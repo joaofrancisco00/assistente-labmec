@@ -8,7 +8,7 @@ Uso:
     uv run evals/eval_integracoes.py --executar         # também linka e roda os programas
     uv run evals/eval_integracoes.py --casos gmsh_api,json_problem_data
     uv run evals/eval_integracoes.py --receitas --executar
-        # SEM LLM: passa as receitas de referência (reference_solutions/task_16..19)
+        # SEM LLM: passa as receitas de referência (reference_solutions/task_16..23)
         # pelas mesmas verificações — confere o ambiente (SDKs parceiros, NeoPZ com
         # LAPACK/METIS) e o próprio benchmark antes de gastar cota de API
 
@@ -173,6 +173,115 @@ CASOS = [
             "pyvista_read":   _prosa_tem(r"\b(?:pv|pyvista)\.read\s*\("),
             "point_data":     _prosa_tem(r"point_data"),
             "nome_do_arquivo": _prosa_tem(r"\.0\.vtk|<plotfile>|\.\d+\.vtk"),
+        },
+    },
+    {
+        "nome": "gmsh_em_memoria",
+        "receita": "task_16_gmsh_api/gmsh-api-complete-recipe.md",
+        "programa": True,
+        "pergunta": ("Write a complete C++ program that builds a unit square mesh with the Gmsh C++ "
+                     "API and converts it to a NeoPZ TPZGeoMesh directly in memory, without writing "
+                     "or reading a .msh file, then solves a 2D Poisson problem on it."),
+        "checks": {
+            "le_nos_da_api":      _tem(r"gmsh::model::mesh::getNodes"),
+            "le_elementos":       _tem(r"gmsh::model::mesh::getElements"),
+            "builder":            _tem(r"\bTPZGeoMeshBuilder::Insert(?:Nodes|Element)\b"),
+            "conectividade":      _tem(r"BuildConnectivity\s*\("),
+            "sem_wrapper_inventado": _nao_tem(_WRAPPER_INVENTADO),
+            "regras_semanticas":  _sem_avisos_semanticos,
+            "compilou":           _compilou,
+        },
+    },
+    {
+        "nome": "json_com_comentarios",
+        "receita": "task_17_json_problem_data/json-problem-data-complete-recipe.md",
+        "programa": False,
+        "pergunta": ("My problem.json input file has // and /* */ comments, like the LabMeC codes. "
+                     "Show how to read it with nlohmann::json and check that the mandatory keys exist."),
+        "checks": {
+            "ignore_comments":   _tem(r"json::parse\s*\([^;]*,\s*(?:/\*[^*]*\*/\s*)?true\s*\)"),
+            "le_arquivo":        _tem(r"\bifstream\b"),
+            "chave_obrigatoria": _tem(r"\.find\s*\([^)]*\)\s*==\s*\w+\.end\s*\(|\.contains\s*\("),
+            "regras_semanticas": _sem_avisos_semanticos,
+        },
+    },
+    {
+        "nome": "eigen_esparso_neopz",
+        "receita": "task_18_metis_lapack_eigen/metis-lapack-eigen-complete-recipe.md",
+        "programa": False,
+        "pergunta": ("NeoPZ was built with USING_EIGEN=ON and without MKL. How do I use Eigen as the "
+                     "sparse direct solver of a symmetric problem, falling back to skyline otherwise?"),
+        "checks": {
+            "sparse_simetrica":  _tem(r"\bTPZSSpStructMatrix\b"),
+            "guarda_eigen":      _tem(r"PZ_USING_EIGEN"),
+            "fallback_skyline":  _tem(r"\bTPZSkylineStructMatrix\b"),
+            "regras_semanticas": _sem_avisos_semanticos,
+        },
+    },
+    # ── Padrões dos projetos LabMeC (task_20..23) ──
+    {
+        "nome": "material_multifisico",
+        "receita": "task_20_multiphysics_material/multiphysics-material-complete-recipe.md",
+        "programa": True,
+        "pergunta": ("Write my own mixed Poisson material for NeoPZ deriving from "
+                     "TPZMatCombinedSpacesT (flux in H(div), pressure in L2), with Contribute, "
+                     "ContributeBC and errors, and solve the unit square problem with it."),
+        "checks": {
+            "base_combinada":    _tem(r"TPZMatCombinedSpacesT\s*<"),
+            "datavec":           _tem(r"datavec\s*\[\s*0\s*\][\s\S]*datavec\s*\[\s*1\s*\]"),
+            "funcoes_hdiv":      _tem(r"fVecShapeIndex|fDeformedDirections|divphi"),
+            "requisitos":        _tem(r"FillDataRequirements"),
+            "sem_cholesky":      _nao_tem(r"\bECholesky\b"),
+            "regras_semanticas": _sem_avisos_semanticos,
+            "compilou":          _compilou,
+        },
+    },
+    {
+        "nome": "laco_tempo_newton",
+        "receita": "task_21_time_newton_loop/time-newton-loop-complete-recipe.md",
+        "programa": True,
+        "pergunta": ("Write a NeoPZ program for the nonlinear heat equation u_t - div((1+u^2) grad u) = f "
+                     "with implicit Euler in time and my own Newton loop in each step, storing the "
+                     "previous time step in the material memory."),
+        "checks": {
+            "memoria":           _tem(r"TPZMatWithMem\s*<"),
+            "create_com_memoria": _tem(r"SetAllCreateFunctions\w*WithMem\s*\("),
+            "atualiza_memoria":  _tem(r"SetUpdateMem\s*\(\s*(?:true|1)?\s*\)"),
+            "precisa_sol":       _tem(r"fNeedsSol\s*=\s*true"),
+            "carrega_solucao":   _tem(r"LoadSolution\s*\("),
+            "regras_semanticas": _sem_avisos_semanticos,
+            "compilou":          _compilou,
+        },
+    },
+    {
+        "nome": "convergencia_analitica",
+        "receita": "task_22_convergence_analytic/convergence-analytic-complete-recipe.md",
+        "programa": True,
+        "pergunta": ("Write a NeoPZ h-convergence study for 2D Poisson using the analytic solutions "
+                     "of TPZAnalyticSolution (TLaplaceExample1), printing L2 and H1 errors and the "
+                     "observed rates for p = 1 and 2."),
+        "checks": {
+            "tlaplace":          _tem(r"\bTLaplaceExample1\b"),
+            "solucao_exata":     _tem(r"ExactSolution\s*\(\s*\)|Exact\s*\(\s*\)\s*->"),
+            "postprocesserror":  _tem(r"PostProcessError\s*\("),
+            "taxa":              _tem(r"\blog2?\s*\("),
+            "regras_semanticas": _sem_avisos_semanticos,
+            "compilou":          _compilou,
+        },
+    },
+    {
+        "nome": "refinamento_refpattern",
+        "receita": "task_23_refinement_refpattern/refinement-refpattern-complete-recipe.md",
+        "programa": True,
+        "pergunta": ("Write a NeoPZ program that refines a quadrilateral mesh uniformly and then "
+                     "locally near a curve using refinement patterns (gRefDBase), and solves Poisson "
+                     "with hanging nodes on the refined mesh."),
+        "checks": {
+            "grefdbase":         _tem(r"\bgRefDBase\b"),
+            "divide":            _tem(r"->\s*Divide\s*\("),
+            "so_folhas":         _tem(r"HasSubElement\s*\(\s*\)"),
+            "regras_semanticas": _sem_avisos_semanticos,
+            "compilou":          _compilou,
         },
     },
     {

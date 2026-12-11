@@ -1,0 +1,11 @@
+diff --git a/Matrix/pzskylnsymmat.h b/Matrix/pzskylnsymmat.h
+--- a/Matrix/pzskylnsymmat.h
++++ b/Matrix/pzskylnsymmat.h
+@@ -240,6 +240,7 @@
+ 	virtual int Zero() override {
+ 		fStorage.Fill(0.);
+         fStorageb.Fill(0.);
++        this->fDecomposed = ENoDecompose;
+ 		return 1;
+     }
+ 

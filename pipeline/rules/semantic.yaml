@@ -162,3 +162,15 @@ rules:
     requer: 'PZ_USING_MUMPS'
     incompativel_com: null
     aviso: "TPZSSpStructMatrixMumps/TPZSpStructMatrixMumps exist only when NeoPZ was built with USING_MUMPS=ON. Put the #include and the use inside #ifdef PZ_USING_MUMPS with a TPZSkylineStructMatrix fallback."
+
+  - nome: "TPZLogger - guard with PZ_LOG"
+    padrao: '\bTPZLogger\b|\bLOGPZ_(?:DEBUG|INFO)\b'
+    requer: '\bPZ_LOG\b'
+    incompativel_com: null
+    aviso: "TPZLogger and the LOGPZ_DEBUG/LOGPZ_INFO macros exist only when NeoPZ was built with USING_LOG4CXX=ON (PZ_LOG in pz_config.h). Declare the logger and log inside #ifdef PZ_LOG ... #endif, testing logger.isDebugEnabled() first; LOGPZ_WARN/ERROR/FATAL work in both builds."
+
+  - nome: "TPZMatWithMem - create functions with memory"
+    padrao: '\bTPZMatWithMem\s*<'
+    requer: 'SetAllCreateFunctions\w*WithMem\s*\('
+    incompativel_com: null
+    aviso: "A material derived from TPZMatWithMem needs elements that allocate memory: call cmesh->SetAllCreateFunctionsContinuousWithMem() (or the Multiphysic/HCurl WithMem variant) before AutoBuild; otherwise data.intGlobPtIndex is -1 and MemItem() reads garbage."

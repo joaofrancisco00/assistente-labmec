@@ -78,3 +78,16 @@ if(TARGET Eigen3::Eigen)
 else()
     message(STATUS "Eigen3 nao encontrado: receita eigen_interop pulada")
 endif()
+
+# ── Padrões dos projetos LabMeC (tasks 20–23) ────────────────────────────────
+foreach(alvo_fonte
+        "multiphysics_material;task_20_multiphysics_material/multiphysics_material.cpp"
+        "time_newton_loop;task_21_time_newton_loop/time_newton_loop.cpp"
+        "convergence_analytic;task_22_convergence_analytic/convergence_analytic.cpp"
+        "refinement_refpattern;task_23_refinement_refpattern/refinement_refpattern.cpp")
+    list(GET alvo_fonte 0 alvo)
+    list(GET alvo_fonte 1 fonte)
+    add_executable(${alvo} ${fonte})
+    target_link_libraries(${alvo} PRIVATE NeoPZ::pz)
+    target_include_directories(${alvo} PRIVATE ${PZ_INCLUDE_DIRS})
+endforeach()

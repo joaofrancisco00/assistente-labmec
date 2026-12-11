@@ -18,10 +18,18 @@
 - External-library integrations (Gmsh API, nlohmann::json, Eigen3, METIS/LAPACK/MKL/MUMPS):
   registry and CMake generation live in `pipeline/integracoes.py`; recipes are
   `reference_solutions/task_16..19` (built by the same CMakeLists only when the partner
-  library is found). NeoPZ itself should be built with
+  library is found). `task_20..23` are the LabMeC research-code patterns (custom
+  `TPZMatCombinedSpacesT` material, manual time + Newton loops with `TPZMatWithMem`,
+  convergence with `TLaplaceExample1`, refinement with `gRefDBase`); utilities card:
+  `wiki_neopz/wiki/code/utilities.md`. Newton loops on a `TPZSkylNSymMatrix` need
+  `patches/neopz-develop-skylnsym-zero.patch` or `SetIsDecomposed(ENoDecompose)` after each
+  `Assemble`. NeoPZ itself should be built with
   `-DUSING_LAPACK=ON -DUSING_METIS=ON -DUSING_OMP=ON` after applying
   `patches/neopz-develop-lapack312.patch` (LAPACK >= 3.9.1 hidden Fortran string lengths
-  + missing `cblas.h` outside MKL/macOS). Packages: MSYS2 `mingw-w64-ucrt-x86_64-{gmsh,nlohmann-json,eigen3,metis,openblas,catch}`,
+  + missing `cblas.h` outside MKL/macOS). With `-DUSING_EIGEN=ON` and no MKL also apply
+  `patches/neopz-develop-eigen-spstruct.patch`: upstream `TPZSpStructMatrix` returns a
+  `TPZEigenSparseMatrix` (symmetric, derives from `TPZSYsmpMatrix`) as `TPZFYsmpMatrix` and
+  libpz does not compile; Eigen only backs the symmetric `TPZSSpStructMatrix`. Packages: MSYS2 `mingw-w64-ucrt-x86_64-{gmsh,nlohmann-json,eigen3,metis,openblas,catch}`,
   Ubuntu `libgmsh-dev nlohmann-json3-dev libeigen3-dev libmetis-dev liblapacke-dev libopenblas-dev catch2`.
   Check the environment without spending API quota:
   `uv run evals/eval_integracoes.py --receitas --executar` (the LLM run drops `--receitas`).

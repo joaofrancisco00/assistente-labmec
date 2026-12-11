@@ -34,6 +34,12 @@ TEM_NEOPZ = (pipeline._neopz_prefix() is not None
 precisa_neopz = unittest.skipUnless(TEM_NEOPZ, "sem instalação do NeoPZ/compilador")
 
 
+def receitas_novas(padrao: str):
+    """Receitas das integrações (task_16..19) e dos padrões LabMeC (task_20..23)."""
+    return sorted(p for p in RECEITAS.glob(f"task_*/{padrao}")
+                  if 16 <= int(p.parent.name.split("_")[1]) <= 23)
+
+
 def bloco(codigo: str) -> str:
     return f"```cpp\n{codigo}\n```\n"
 
@@ -66,7 +72,8 @@ class TestDeteccao(unittest.TestCase):
         for inc, nome in [("gmsh.h", "gmsh"), ("nlohmann/json.hpp", "nlohmann_json"),
                           ("json.hpp", "nlohmann_json"), ("Eigen/Dense", "eigen3"),
                           ("Eigen/Sparse", "eigen3"), ("unsupported/Eigen/MatrixFunctions", "eigen3"),
-                          ("catch2/catch_test_macros.hpp", "catch2"), ("metis.h", "metis")]:
+                          ("catch2/catch_test_macros.hpp", "catch2"), ("catch2/catch.hpp", "catch2_v2"),
+                          ("catch.hpp", "catch2_v2"), ("metis.h", "metis")]:
             with self.subTest(inc=inc):
                 self.assertEqual(I.biblioteca_do_header(inc).nome, nome)
 
@@ -130,9 +137,29 @@ class TestRecursosNeoPZ(unittest.TestCase):
         self.assertEqual(I.recursos_requeridos(com_elif), set())
         self.assertEqual(I.recursos_requeridos("TPZLapackEigenSolver<STATE> e;"), {"lapack"})
 
+    def test_sparse_simetrica_aceita_mkl_ou_eigen(self):
+        uso = "TPZSSpStructMatrix<STATE> m(cmesh);"
+        self.assertEqual(I.recursos_requeridos(uso), {"mkl|eigen"})
+        self.assertEqual(I.recursos_requeridos("#ifdef PZ_USING_EIGEN\n" + uso + "\n#endif"), set())
+        self.assertEqual(I.recursos_requeridos("#if defined(PZ_USING_MKL)\n" + uso + "\n#endif"), set())
+
+    def test_sparse_nao_simetrica_so_com_mkl(self):
+        # TPZEigenSparseMatrix é simétrica: o Eigen não atende TPZSpStructMatrix
+        uso = "TPZSpStructMatrix<STATE> m(cmesh);"
+        self.assertEqual(I.recursos_requeridos(uso), {"mkl"})
+        self.assertEqual(I.recursos_requeridos("#ifdef PZ_USING_EIGEN\n" + uso + "\n#endif"), {"mkl"})
+        self.assertEqual(I.recursos_requeridos("TPZSpStructMatrixMumps<STATE> m(cmesh);"), {"mumps"})
+
+    def test_recursos_faltando_com_alternativas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            so_eigen = _prefixo_falso(Path(tmp), ALVOS_ESTATICO.replace("PZ_USING_LAPACK", "PZ_USING_EIGEN"))
+            uso = "TPZSSpStructMatrix<STATE> m(cmesh);"
+            self.assertEqual(I.recursos_faltando(uso, so_eigen), [])
+            self.assertEqual(I.recursos_faltando("TPZSpStructMatrix<STATE> m(cmesh);", so_eigen), ["mkl"])
+
     def test_receitas_novas_sao_portateis(self):
         # As receitas guardam todo recurso opcional: rodam em qualquer NeoPZ
-        for cpp in RECEITAS.glob("task_1[6-9]_*/*.cpp"):
+        for cpp in receitas_novas("*.cpp"):
             with self.subTest(receita=cpp.name):
                 self.assertEqual(I.recursos_requeridos(cpp.read_text(encoding="utf-8")), set())
 
@@ -221,15 +248,25 @@ class TestRegrasSemanticas(unittest.TestCase):
     def test_emetis_sem_guarda(self):
         self.assertIn("PZ_USING_METIS", self._avisos("TPZLinearAnalysis an(cmesh, RenumType::EMetis);"))
 
+    def test_tpzlogger_sem_guarda(self):
+        av = self._avisos('static TPZLogger logger("app");\nint main(){ LOGPZ_DEBUG(logger, "x"); }')
+        self.assertIn("PZ_LOG", av)
+        self.assertEqual(self._avisos('#ifdef PZ_LOG\nstatic TPZLogger logger("app");\n#endif\nint main(){}'), "")
+
+    def test_matwithmem_sem_create_functions_com_memoria(self):
+        cod = "class M : public TPZMatBase<STATE, TPZMatSingleSpaceT<STATE>, TPZMatWithMem<Mem>> {};\n"
+        self.assertIn("WithMem", self._avisos(cod + "int main(){ cmesh->SetAllCreateFunctionsContinuous(); }"))
+        self.assertEqual(self._avisos(cod + "int main(){ cmesh->SetAllCreateFunctionsContinuousWithMem(); }"), "")
+
     def test_receitas_novas_sem_avisos(self):
-        for cpp in RECEITAS.glob("task_1[6-9]_*/*.cpp"):
+        for cpp in receitas_novas("*.cpp"):
             with self.subTest(receita=cpp.name):
                 self.assertEqual(validar_semantica(bloco(cpp.read_text(encoding="utf-8")), "Write"), [])
 
 
 class TestWiki(unittest.TestCase):
     def test_receitas_espelhadas_na_wiki(self):
-        for md in RECEITAS.glob("task_1[6-9]_*/*-complete-recipe.md"):
+        for md in receitas_novas("*-complete-recipe.md"):
             with self.subTest(md=md.name):
                 wiki = RAIZ / "wiki_neopz" / "wiki" / "flows" / md.name
                 self.assertEqual(md.read_text(encoding="utf-8"), wiki.read_text(encoding="utf-8"))
@@ -244,6 +281,10 @@ class TestCompilacaoEExecucaoReais(unittest.TestCase):
         "task_17_json_problem_data/json_problem_data.cpp": "nlohmann_json",
         "task_18_metis_lapack_eigen/metis_lapack_eigen.cpp": None,
         "task_19_eigen_interop/eigen_interop.cpp": "eigen3",
+        "task_20_multiphysics_material/multiphysics_material.cpp": None,
+        "task_21_time_newton_loop/time_newton_loop.cpp": None,
+        "task_22_convergence_analytic/convergence_analytic.cpp": None,
+        "task_23_refinement_refpattern/refinement_refpattern.cpp": None,
     }
 
     def test_receitas_compilam_e_rodam(self):
