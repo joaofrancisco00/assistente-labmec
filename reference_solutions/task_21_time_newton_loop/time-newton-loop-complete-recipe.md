@@ -5,7 +5,9 @@ LabMeC research codes do (they rarely use a ready-made nonlinear driver).
 Use this when the user asks for a transient/time-dependent problem,
 implicit Euler, a nonlinear material, "Newton loop", "residual and
 Jacobian/tangent", "store the previous time step", `TPZMatWithMem`,
-`SetUpdateMem`, or one VTK file per time step. The recipe solves
+`SetUpdateMem`, or one VTK file per time step — and when a Newton loop on
+`TPZSkylineNSymStructMatrix` + `ELU` diverges to `nan` from the second iteration
+(the re-assembled matrix keeps the LU flag; see the common mistakes). The recipe solves
 `∂u/∂t − ∇·((1+u²)∇u) = f` with the manufactured solution
 `u = t·sin(πx)sin(πy)` (backward Euler is exact for it, so the final error is
 purely spatial) and shows quadratic convergence (4 iterations per step).

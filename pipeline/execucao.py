@@ -193,6 +193,24 @@ def _copiar_amostras(codigo: str, pasta_tmp: Path, padrao: str, regex) -> set:
     return copiados
 
 
+def _env_execucao(compilador: str, biblioteca: Path) -> dict:
+    """Ambiente para RODAR o programa compilado. No Windows as DLLs são
+    procuradas no PATH: no Git Bash o libstdc++-6.dll do próprio Git
+    (mingw64) vem antes do MSYS2 ucrt64 e o programa cai com 0xC0000139 /
+    0xC0000005. Pôr a pasta do compilador (e a do libpz) na frente garante
+    as DLLs do mesmo toolchain que compilou."""
+    env = dict(os.environ)
+    if os.name != "nt":
+        return env
+    pastas = []
+    exe = shutil.which(compilador) or compilador
+    for pasta in (os.path.dirname(os.path.realpath(exe)), os.path.dirname(str(biblioteca))):
+        if os.path.isdir(pasta) and pasta not in pastas:
+            pastas.append(pasta)
+    env["PATH"] = os.pathsep.join(pastas + [env.get("PATH", "")])
+    return env
+
+
 def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
     if not _programa_completo(resposta):
         return {"status": "nao_aplicavel"}
@@ -242,7 +260,8 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
         inicio = time.monotonic()
         try:
             proc = subprocess.run([str(programa)], cwd=tmp, capture_output=True, text=True,
-                                  errors="replace", stdin=subprocess.DEVNULL, timeout=timeout)
+                                  errors="replace", stdin=subprocess.DEVNULL, timeout=timeout,
+                                  env=_env_execucao(compilador, biblioteca))
         except subprocess.TimeoutExpired as e:
             saida = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
             return {"status": "timeout", "saida": _ultimas_linhas(saida), "timeout_s": timeout}

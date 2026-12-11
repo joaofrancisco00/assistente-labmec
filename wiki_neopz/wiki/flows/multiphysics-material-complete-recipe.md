@@ -5,7 +5,9 @@ common kind of class in the LabMeC research codes (mixed Darcy, poroelastic,
 Stokes, coupled flow/transport). Use this when the user asks to "write a
 custom material", "implement Contribute for a mixed/multiphysics problem",
 derive from `TPZMatCombinedSpacesT`, use `datavec`, or reproduce
-`TPZMixedDarcyFlow` by hand. The recipe solves
+`TPZMixedDarcyFlow` by hand, and when they ask what `datavec` is or how the H(div)
+shape functions of a mixed Darcy material are built (`datavec[0].fVecShapeIndex`,
+`fDeformedDirections`, `divphi`). The recipe solves
 `K⁻¹ q + ∇p = 0, ∇·q = f` on the unit square and checks the result against
 NeoPZ's `TPZMixedDarcyFlow` (relative difference ~1e-15).
 

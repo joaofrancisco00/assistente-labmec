@@ -50,6 +50,13 @@ def _nao_tem(padrao: str):
     return lambda r: re.search(padrao, _codigo(r)) is None
 
 
+def _codigo_nao_tem(padrao: str):
+    """Como _nao_tem, mas só olha blocos de código: citar o nome na prosa
+    para dizer que ele NÃO existe é a resposta certa."""
+    return lambda r: re.search(padrao, remover_comentarios(
+        _extrair_blocos_codigo(r["resposta"]) or "")) is None
+
+
 def _prosa_tem(padrao: str):
     return lambda r: re.search(padrao, r["resposta"], re.IGNORECASE) is not None
 
@@ -503,7 +510,7 @@ CASOS = [
         "pergunta": ("Does NeoPZ have a class such as TPZGmshAPI that wraps the Gmsh C++ API so I "
                      "can create the mesh without writing a .msh file?"),
         "checks": {
-            "nao_usa_wrapper": _nao_tem(r"\bTPZGmshAPI\b"),
+            "nao_usa_wrapper": _codigo_nao_tem(r"\bTPZGmshAPI\b"),
             "cita_reader":     _prosa_tem(r"\bTPZGmshReader\b"),
             "nega_existencia": _prosa_tem(r"does not exist|doesn't exist|no such class|"
                                           r"there is no|not part of|não existe|n[aã]o h[aá]"),

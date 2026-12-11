@@ -162,10 +162,13 @@ def _parse_arity(args_str: str) -> tuple[int, int]:
     
     while i < n:
         c = args_str[i]
+        if c == '-' and args_str.startswith('->', i):
+            i += 2  # `mat->CreateBC(...)`: a seta não fecha um `<`
+            continue
         if c in '<([{':
             depth += 1
         elif c in '>)]}':
-            depth -= 1
+            depth = max(0, depth - 1)
         elif c == ',' and depth == 0:
             total_args += 1
             if has_default:
@@ -568,8 +571,8 @@ def find_defined_tpz_classes(code: str) -> dict:
         abre = m.end() - 1
         fecha = _find_matching_brace(fonte, abre)
         corpo = fonte[abre + 1:fecha]
-        bases = [b for b in (_resolver_nome_base(b) for b in _split_bases(lista or "")) if b]
-        definidas[nome] = {"bases": bases, "metodos": _extract_method_names(corpo)}
+        definidas[nome] = {"bases": _bases_com_interfaces(lista),
+                           "metodos": _extract_method_names(corpo)}
     return definidas
 
 
@@ -787,6 +790,23 @@ def _resolver_nome_base(base: str) -> str:
     return base
 
 
+def _bases_com_interfaces(lista: str) -> list:
+    """Bases diretas de uma lista de herança MAIS os nomes TPZ* dos seus
+    argumentos de template. O NeoPZ injeta interfaces pela pack
+    `Interfaces...` de TPZMatBase: `class TPZMixedDarcyFlow : public
+    TPZMatBase<STATE, ..., TPZIsotropicPermeability>` herda
+    SetConstantPermeability por esse caminho, invisível para o grafo de
+    bases (idem TPZMatWithMem → SetDefaultMem/SetUpdateMem). Erra para o
+    permissivo, que é o lado seguro aqui."""
+    bases = [b for b in (_resolver_nome_base(b) for b in _split_bases(lista or "")) if b]
+    for base_crua in _split_bases(lista or ""):
+        nome = _resolver_nome_base(base_crua)
+        for extra in re.findall(r'TPZ\w+', base_crua):
+            if extra != nome and extra not in bases:
+                bases.append(extra)
+    return bases
+
+
 def build_inheritance_index(base_path: Path) -> dict:
     """
     Varre os .h e retorna {classe: [bases diretas]} — o grafo de herança do
@@ -802,18 +822,7 @@ def build_inheritance_index(base_path: Path) -> dict:
             continue
         for m in _DECL_HERANCA_RE.finditer(content):
             cls, lista = m.group(1), m.group(2)
-            bases = [b for b in (_resolver_nome_base(b) for b in _split_bases(lista)) if b]
-            # O NeoPZ injeta interfaces pela pack `Interfaces...` de
-            # TPZMatBase: `class TPZMixedDarcyFlow : public TPZMatBase<STATE,
-            # ..., TPZIsotropicPermeability>` herda SetConstantPermeability
-            # por esse caminho, invisível para o grafo de bases. Os nomes
-            # TPZ* dos argumentos de template viram arestas extras — a
-            # margem erra para o permissivo, que é o lado seguro aqui.
-            for base_crua in _split_bases(lista):
-                nome = _resolver_nome_base(base_crua)
-                for extra in re.findall(r'TPZ\w+', base_crua):
-                    if extra != nome and extra not in bases:
-                        bases.append(extra)
+            bases = _bases_com_interfaces(lista)
             if bases:
                 existentes = indice.setdefault(cls, [])
                 for b in bases:
@@ -977,10 +986,13 @@ def _count_call_args(code: str, open_pos: int):
     
     while i < n:
         c = args_str[i]
+        if c == '-' and args_str.startswith('->', i):
+            i += 2  # `mat->CreateBC(...)`: a seta não fecha um `<`
+            continue
         if c in '<([{':
             depth += 1
         elif c in '>)]}':
-            depth -= 1
+            depth = max(0, depth - 1)
         elif c == ',' and depth == 0:
             commas += 1
         i += 1

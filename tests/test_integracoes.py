@@ -258,10 +258,51 @@ class TestRegrasSemanticas(unittest.TestCase):
         self.assertIn("WithMem", self._avisos(cod + "int main(){ cmesh->SetAllCreateFunctionsContinuous(); }"))
         self.assertEqual(self._avisos(cod + "int main(){ cmesh->SetAllCreateFunctionsContinuousWithMem(); }"), "")
 
+    def test_macro_using_sem_prefixo_pz(self):
+        self.assertIn("PZ_USING_MKL", self._avisos("#ifdef USING_PARDISO\nint x;\n#endif\nint main(){}"))
+        self.assertIn("PZ_USING_MKL", self._avisos("#if defined(USING_MKL)\nint x;\n#endif\nint main(){}"))
+        self.assertEqual(self._avisos("#ifdef PZ_USING_MKL\nint x;\n#endif\nint main(){}"), "")
+
     def test_receitas_novas_sem_avisos(self):
         for cpp in receitas_novas("*.cpp"):
             with self.subTest(receita=cpp.name):
                 self.assertEqual(validar_semantica(bloco(cpp.read_text(encoding="utf-8")), "Write"), [])
+
+
+class TestValidadorDeMetodos(unittest.TestCase):
+    def test_classe_do_usuario_herda_interfaces_do_tpzmatbase(self):
+        from pipeline.cpp_parser import find_defined_tpz_classes
+        cod = ("class TPZHeat : public TPZMatBase<STATE, TPZMatSingleSpaceT<STATE>,\n"
+               "    TPZMatWithMem<Mem>, TPZMatErrorSingleSpace<STATE>> { public: void Foo(); };")
+        bases = find_defined_tpz_classes(cod)["TPZHeat"]["bases"]
+        self.assertEqual(bases[0], "TPZMatBase")
+        self.assertIn("TPZMatWithMem", bases)
+        self.assertIn("TPZMatSingleSpaceT", bases)
+
+    def test_seta_dentro_do_argumento_nao_quebra_a_aridade(self):
+        from pipeline.cpp_parser import _count_call_args
+        cod = "cmesh->InsertMaterialObject(mat->CreateBC(mat, EBC, 0, val1, val2));"
+        self.assertEqual(_count_call_args(cod, cod.index("(")), 1)
+        cod = "f(a, b->g(1, 2), c)"
+        self.assertEqual(_count_call_args(cod, 1), 3)
+
+
+class TestExecucaoWindows(unittest.TestCase):
+    def test_path_do_compilador_vem_primeiro(self):
+        from pipeline import execucao
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_ = Path(tmp) / "ucrt64" / "bin"
+            bin_.mkdir(parents=True)
+            gxx = bin_ / "g++.exe"
+            gxx.write_text("")
+            lib = Path(tmp) / "pz" / "lib"
+            lib.mkdir(parents=True)
+            with patch.object(execucao.os, "name", "nt"), \
+                 patch.dict(execucao.os.environ, {"PATH": "C:/git/mingw64/bin"}, clear=False):
+                env = execucao._env_execucao(str(gxx), lib / "libpz.dll")
+            primeiras = env["PATH"].split(os.pathsep)[:2]
+            self.assertEqual(primeiras, [os.path.realpath(bin_), str(lib)])
+            self.assertTrue(env["PATH"].endswith("C:/git/mingw64/bin"))
 
 
 class TestWiki(unittest.TestCase):

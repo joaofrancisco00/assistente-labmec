@@ -174,3 +174,9 @@ rules:
     requer: 'SetAllCreateFunctions\w*WithMem\s*\('
     incompativel_com: null
     aviso: "A material derived from TPZMatWithMem needs elements that allocate memory: call cmesh->SetAllCreateFunctionsContinuousWithMem() (or the Multiphysic/HCurl WithMem variant) before AutoBuild; otherwise data.intGlobPtIndex is -1 and MemItem() reads garbage."
+
+  - nome: "NeoPZ build options - PZ_USING_ macros in user code"
+    padrao: '#\s*(?:el)?if'
+    requer: null
+    incompativel_com: '#\s*(?:el)?if(?:n?def)?\b[^\n]*\bUSING_(?:MKL|MUMPS|PARDISO|METIS|LAPACK|EIGEN|LOG4CXX|OMP|TBB)\b'
+    aviso: "USING_MKL, USING_MUMPS, USING_METIS, USING_LAPACK, USING_EIGEN are CMake options of the NeoPZ build: they are NOT visible to user code (and USING_PARDISO does not exist). Guard with the macros exported by NeoPZ::pz: PZ_USING_MKL, PZ_USING_MUMPS, PZ_USING_METIS, PZ_USING_LAPACK, PZ_USING_EIGEN (and PZ_LOG for log4cxx)."
