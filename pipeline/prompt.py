@@ -161,7 +161,7 @@ def _montar_prompt(
             else:
                 linhas_met.append(
                     f"  - '{classe}::{metodo}' does NOT exist in NeoPZ and there is no similar method. "
-                    f"Use only methods that appear in the class declarations of the context."
+                    f"Use a real method of {classe} (or of its bases) that does the job."
                 )
         instrucao_correcao += (
             "\n\n⚠️ INVENTED METHODS:\n"

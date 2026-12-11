@@ -76,6 +76,22 @@ class TestLimpeza(unittest.TestCase):
     def test_frase_comum_com_documentation_fica(self):
         r = "This is the documentation of your own code; keep it.\n"
         self.assertEqual(L(r), r)
+    def test_frase_sobre_o_contexto_sai(self):
+        r = ("No. The visible declaration of `TPZMatPoisson` does not include a convection term, "
+             "so k = 0.01 cannot be set. Derive your own material.\n\n"
+             "- The provided class declarations do not include `FindElement`.\n"
+             "- Use `pzgmesh.h` for the mesh.\n\n"
+             "```cpp\n// requires a method not declared in the provided API.\nint a = 1;\n```")
+        out = L(r)
+        self.assertNotIn("declaration", out)
+        self.assertNotIn("provided", out)
+        self.assertIn("No. Derive your own material.", out)
+        self.assertIn("- Use `pzgmesh.h` for the mesh.", out)
+        self.assertIn("int a = 1;", out)
+
+    def test_ponto_dentro_de_nome_nao_corta_a_frase(self):
+        r = "Check `pzgmesh.h` and k = 0.01 here. The rest stays.\n"
+        self.assertEqual(L(r), r)
 
 
 if __name__ == "__main__":

@@ -529,6 +529,35 @@ def _resultado_de(v: dict, valido: bool, fontes, tentativas: int,
     }
 
 
+_FALHAS_EXECUCAO_AVISO = {
+    "crash": "crashed when it was run",
+    "erro_execucao": "exited with an error when it was run",
+    "timeout": "did not finish within the time limit when it was run",
+    "erro_build": "compiled but failed to link",
+    "resultado_inconsistente": "ran, but produced an inconsistent result",
+}
+
+
+def _anotar_falha_final(resultado: dict) -> dict:
+    """Quando as tentativas acabam e o código ainda não compila (ou cai ao
+    rodar), a resposta não pode parecer pronta: o usuário lê a prosa, não o
+    status. Acrescenta UMA frase ao fim da resposta (rodada 5: 5 respostas
+    quebradas entregues sem aviso). O detalhe do erro continua no rodapé."""
+    compilacao = (resultado.get("compilacao") or {}).get("status")
+    execucao = (resultado.get("execucao") or {}).get("status")
+    if compilacao == "erros":
+        motivo = "did not compile in the automatic check"
+    elif execucao in _FALHAS_EXECUCAO_AVISO:
+        motivo = _FALHAS_EXECUCAO_AVISO[execucao]
+    else:
+        return resultado
+    aviso = (f"\n\n> ⚠️ **Warning:** this code {motivo}, and the automatic fixes did not "
+             f"solve it. Treat it as a draft and check the errors reported below.")
+    if aviso.strip() not in (resultado.get("resposta") or ""):
+        resultado = dict(resultado, resposta=(resultado.get("resposta") or "").rstrip() + aviso + "\n")
+    return resultado
+
+
 def gerar_codigo(
     pergunta: str,
     ctx: PipelineContext = None,
@@ -842,9 +871,9 @@ def gerar_codigo(
         ):
             res_agente["tentativas"] = tentativa + res_agente.get("tentativas", 1)
             res_agente["diagnosticos"] = diagnosticos + res_agente.get("diagnosticos", [])
-            return res_agente
+            return _anotar_falha_final(res_agente)
 
-    return melhor_resultado
+    return _anotar_falha_final(melhor_resultado)
 
 
 def obter_llm():

@@ -50,6 +50,20 @@ _RAZAO_DOCUMENTADA_RE = re.compile(
     r"\bThe\s+reason\s+is\s+(?:documented|explained|described)\s+in\s+the\s+" + _FONTE + r"\s*:",
     re.IGNORECASE)
 _KEY_FIX_RE = re.compile(r"\*\*Key\s+fix:?\*\*:?", re.IGNORECASE)
+# Frase que descreve o que o contexto do prompt tem ou não tem ("the provided
+# class declarations do not include...", "not visible in the headers"): o
+# usuário não vê o contexto, então a frase inteira sai (rodada 5).
+_SOBRE_CONTEXTO = (r"(?:provided|visible|given|exposed|retrieved)\s+(?:class\s+)?"
+                   r"(?:declarations?|headers?|API|documents?)"
+                   r"|not\s+(?:visible|present|shown|declared|included|available)\s+in\s+the\s+"
+                   r"(?:\w+\s+)?(?:headers?|declarations?|context|API)")
+_FRASE_CONTEXTO_RE = re.compile(
+    r"(^|(?<=[.!?] ))(?:[^.!?\n]|[.!?](?!\s))*?(?:" + _SOBRE_CONTEXTO + r")"
+    r"(?:[^.!?\n]|[.!?](?!\s))*(?:[.!?]+(?:[ \t]+|(?=\n)|$)|(?=\n)|$)",
+    re.IGNORECASE | re.MULTILINE)
+_COMENTARIO_CONTEXTO_RE = re.compile(
+    r"^[ \t]*//[^\n]*(?:" + _SOBRE_CONTEXTO + r")[^\n]*\n", re.IGNORECASE | re.MULTILINE)
+_ITEM_VAZIO_RE = re.compile(r"^[ \t]*(?:[-*]|\d+\.)[ \t]*\n", re.MULTILINE)
 _TODO_LINHA_RE = re.compile(r"^[ \t]*//[ \t]*TODO:?\s*check\s+name\b[^\n]*\n", re.IGNORECASE | re.MULTILINE)
 _TODO_FIM_RE = re.compile(r"[ \t]*//[ \t]*TODO:?\s*check\s+name\b[^\n]*", re.IGNORECASE)
 
@@ -59,11 +73,14 @@ def _limpar_prosa(texto: str, inicio: bool) -> str:
         texto = _TITULO_FIXES_RE.sub(lambda m: f"{m.group(1)}Notes{m.group(2)}{m.group(3)}{m.group(4)}", texto)
         texto = _ITEM_TROCA_RE.sub("", texto)
     texto = _LINHA_INALTERADO_RE.sub("", texto)
+    texto = _FRASE_CONTEXTO_RE.sub(lambda m: m.group(1), texto)
+    texto = _ITEM_VAZIO_RE.sub("", texto)
     texto = _CONTEXTO_RE.sub("", texto)
     texto = _LINHA_CITA_FONTE_RE.sub("", texto)
     texto = _PREFIXO_FONTE_RE.sub(lambda m: m.group(1).upper(), texto)
     texto = _RAZAO_DOCUMENTADA_RE.sub("The reason:", texto)
     texto = _KEY_FIX_RE.sub("**Important:**", texto)
+    texto = re.sub(r"[ \t]+$", "", texto, flags=re.MULTILINE)
     if inicio:
         # só os parágrafos do começo (antes do primeiro código) narram o retry
         paragrafos = re.split(r"(\n\s*\n)", texto)
@@ -79,6 +96,7 @@ def _limpar_prosa(texto: str, inicio: bool) -> str:
 
 def _limpar_codigo(bloco: str) -> str:
     bloco = _TODO_LINHA_RE.sub("", bloco)
+    bloco = _COMENTARIO_CONTEXTO_RE.sub("", bloco)
     return _TODO_FIM_RE.sub("", bloco)
 
 
