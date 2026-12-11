@@ -5,7 +5,9 @@
 //
 // Pattern of the recent LabMeC projects: a plain `ProblemData` struct is
 // filled from JSON ONCE (input validation happens here), and the NeoPZ code
-// only reads the struct — never the json object.
+// only reads the struct — never the json object. The input files carry
+// // and /* */ comments, so they are parsed with ignore_comments = true.
+// (Projects that vendor the single header write #include "json.hpp".)
 
 #include <nlohmann/json.hpp>         // nlohmann::json (partner library, header-only)
 #include "pzgmesh.h"                 // TPZGeoMesh
@@ -20,6 +22,7 @@
 #include "pzfmatrix.h"               // TPZFMatrix
 #include "TPZVTKGenerator.h"         // TPZVTKGenerator
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -57,10 +60,21 @@ void from_json(const json &j, BoundaryData &bc) {
     bc.value = j.at("value").get<double>();
 }
 
+// LabMeC-style check of the mandatory keys before reading anything
+void RequireKeys(const json &j, std::initializer_list<const char *> keys, const std::string &where) {
+    for (const char *key : keys) {
+        if (j.find(key) == j.end())
+            throw std::runtime_error("missing key '" + std::string(key) + "' in " + where);
+    }
+}
+
 ProblemData ReadProblemData(const std::string &file) {
     std::ifstream in(file);
     if (!in) throw std::runtime_error("cannot open " + file);
-    const json j = json::parse(in);   // throws json::parse_error on bad JSON
+    // parse(input, callback, allow_exceptions, ignore_comments): plain
+    // json::parse(in) throws parse_error at the first // comment
+    const json j = json::parse(in, nullptr, /*allow_exceptions=*/true, /*ignore_comments=*/true);
+    RequireKeys(j, {"mesh", "domain", "boundaries"}, file);
 
     ProblemData data;
     data.nDivs = j.at("mesh").at("nDivs").get<std::vector<int>>();

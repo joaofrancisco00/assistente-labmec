@@ -1,11 +1,14 @@
+// problem.json — input of json_problem_data (2D Darcy, H1)
+// Comments like these are common in LabMeC inputs: parse with ignore_comments = true
 {
   "mesh": {
-    "nDivs": [8, 8],
-    "minX": [0.0, 0.0, 0.0],
+    "nDivs": [8, 8],          // elements in x and y
+    "minX": [0.0, 0.0, 0.0],  // ALWAYS 3 coordinates, even in 2D
     "maxX": [1.0, 1.0, 0.0]
   },
   "pOrder": 2,
   "domain": { "name": "rock", "matId": 1, "permeability": 1.0, "source": 1.0 },
+  /* boundary names follow CreateGeoMeshOnGrid: bottom, right, top, left */
   "boundaries": [
     { "name": "bottom", "matId": 2, "type": "dirichlet", "value": 0.0 },
     { "name": "right",  "matId": 3, "type": "dirichlet", "value": 0.0 },

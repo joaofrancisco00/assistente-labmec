@@ -210,12 +210,13 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
         return {"status": "indisponivel", "motivo": descrever_faltando(parceiras["faltando"])}
     faltam = recursos_faltando(codigo_extraido, prefix)
     if faltam:
+        nomes = [" or ".join(a.upper() for a in f.split("|")) for f in faltam]
+        opcoes = [" / ".join(f"USING_{a.upper()}=ON" for a in f.split("|")) for f in faltam]
+        guardas = [" || ".join(f"defined(PZ_USING_{a.upper()})" for a in f.split("|")) for f in faltam]
         return {"status": "indisponivel",
-                "motivo": "this NeoPZ installation was built without "
-                          + ", ".join(f.upper() for f in faltam)
-                          + " (rebuild with USING_" + "=ON, USING_".join(f.upper() for f in faltam)
-                          + "=ON, or guard the code with #ifdef PZ_USING_"
-                          + "/PZ_USING_".join(f.upper() for f in faltam) + ")"}
+                "motivo": "this NeoPZ installation was built without " + ", ".join(nomes)
+                          + " (rebuild with " + "; ".join(opcoes)
+                          + ", or guard the code with #if " + " / ".join(guardas) + ")"}
     transitivas = flags_link_transitivas(prefix)
     with tempfile.TemporaryDirectory() as tmp:
         pasta_tmp = Path(tmp)

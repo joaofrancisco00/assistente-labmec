@@ -1,5 +1,5 @@
 // metis_lapack_eigen.cpp — Reference solution: NeoPZ with its optional
-// external packages (METIS, LAPACK, MKL/Pardiso, MUMPS), written so that the
+// external packages (METIS, LAPACK, MKL/Pardiso, Eigen, MUMPS), written so that the
 // SAME source compiles and runs on any installation.
 //
 //   1) -∇²u = 1 on the unit square, u = 0 on the boundary, solved with
@@ -8,7 +8,8 @@
 //      with TPZLapackEigenSolver (exact: λ_11 = 2π² ≈ 19.739).
 //
 // The optional packages are switched on when NeoPZ is BUILT
-// (cmake -DUSING_METIS=ON -DUSING_LAPACK=ON -DUSING_MKL=ON / -DUSING_MUMPS=ON)
+// (cmake -DUSING_METIS=ON -DUSING_LAPACK=ON -DUSING_MKL=ON / -DUSING_EIGEN=ON /
+//  -DUSING_MUMPS=ON)
 // and announced to user code by the PZ_USING_* macros that NeoPZ::pz exports.
 
 #include "pzgmesh.h"                     // TPZGeoMesh
@@ -23,8 +24,8 @@
 #include "pzstepsolver.h"                // TPZStepSolver
 #include "pzmanvector.h"                 // TPZManVector
 #include "pzfmatrix.h"                   // TPZFMatrix
-#ifdef PZ_USING_MKL
-#include "TPZSSpStructMatrix.h"          // symmetric sparse + Pardiso (MKL)
+#if defined(PZ_USING_MKL) || defined(PZ_USING_EIGEN)
+#include "TPZSSpStructMatrix.h"          // symmetric sparse: Pardiso (MKL) or Eigen
 #elif defined(PZ_USING_MUMPS)
 #include "TPZSSpStructMatrixMumps.h"     // symmetric sparse + MUMPS
 #endif
@@ -101,15 +102,21 @@ void SolvePoisson(TPZCompMesh *cmesh) {
     std::cout << "renumbering: default (NeoPZ built without METIS)\n";
 #endif
 
+#if defined(PZ_USING_MKL) || defined(PZ_USING_EIGEN)
+    // the sparse matrix behind it is TPZSYsmpMatrixPardiso with MKL and
+    // TPZEigenSparseMatrix (Eigen's SimplicialLDLT) with USING_EIGEN
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
 #ifdef PZ_USING_MKL
-    TPZSSpStructMatrix<STATE> strmat(cmesh);          // Pardiso
     std::cout << "solver: Pardiso (MKL)\n";
+#else
+    std::cout << "solver: Eigen sparse LDLt (TPZEigenSparseMatrix)\n";
+#endif
 #elif defined(PZ_USING_MUMPS)
     TPZSSpStructMatrixMumps<STATE> strmat(cmesh);     // MUMPS
     std::cout << "solver: MUMPS\n";
 #else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);      // NeoPZ's own skyline
-    std::cout << "solver: skyline (no MKL/MUMPS)\n";
+    std::cout << "solver: skyline (no MKL/Eigen/MUMPS)\n";
 #endif
     strmat.SetNumThreads(4);
     an.SetStructuralMatrix(strmat);

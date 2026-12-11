@@ -84,7 +84,20 @@ BIBLIOTECAS = (
                  "brew": "eigen"},
     ),
     BibliotecaParceira(
-        nome="catch2", rotulo="Catch2",
+        # Catch2 v2: single header, sem biblioteca; o main vem de
+        # #define CATCH_CONFIG_MAIN (iMRS, divfreebubbles). Antes do v3 no
+        # registro porque o regex do v3 também casaria catch2/catch.hpp.
+        nome="catch2_v2", rotulo="Catch2 v2",
+        includes=(re.compile(r"^catch2/catch\.hpp$"), re.compile(r"^catch\.hpp$")),
+        header_teste="catch2/catch.hpp",
+        cmake_find="find_package(Catch2 2 REQUIRED)",
+        cmake_link=("Catch2::Catch2",),
+        pacotes={"msys2": "(v2 is not packaged: vendor catch.hpp)", "apt": "catch2 (Ubuntu <= 22.04)",
+                 "brew": "catch2@2"},
+        sem_main=True,
+    ),
+    BibliotecaParceira(
+        nome="catch2", rotulo="Catch2 v3",
         includes=(re.compile(r"^catch2/[\w/]+\.hpp$"),),
         header_teste="catch2/catch_test_macros.hpp", libs=("Catch2Main", "Catch2"),
         cmake_find="find_package(Catch2 3 REQUIRED)",
@@ -304,6 +317,7 @@ RECURSOS = {
     "metis":  "PZ_USING_METIS",
     "mkl":    "PZ_USING_MKL",
     "mumps":  "PZ_USING_MUMPS",
+    "eigen":  "PZ_USING_EIGEN",   # USING_EIGEN: TPZEigenSparseMatrix por trás do TPZSSpStructMatrix
 }
 
 
@@ -332,12 +346,17 @@ def recursos_neopz(prefix: Path) -> set:
     return recursos
 
 
-# Uso de API que só funciona se o NeoPZ foi compilado com o recurso.
+# Uso de API que só funciona se o NeoPZ foi compilado com o recurso. O
+# segundo campo lista as alternativas: TPZSSpStructMatrix (simetrica) funciona
+# com MKL (Pardiso) OU com Eigen (TPZEigenSparseMatrix, que deriva de
+# TPZSYsmpMatrix). TPZSpStructMatrix (nao simetrica) so funciona com MKL.
 _REQUER = (
-    ("lapack", re.compile(r"\bTPZLapackEigenSolver\b|\bTPZKrylovEigenSolver\b|\bTPZQuadEigenSolver\b")),
-    ("metis",  re.compile(r"\bRenumType::EMetis\b|\bTPZMetis\b")),
-    ("mkl",    re.compile(r"\bTPZSSpStructMatrix\b|\bTPZSpStructMatrix\b|\bPardiso\w*\b|\bTPZPardisoSolver\b")),
-    ("mumps",  re.compile(r"\bTPZ\w*Mumps\w*\b|\bMumps\w*Solver\b")),
+    ("lapack", ("lapack",), re.compile(r"\bTPZLapackEigenSolver\b|\bTPZKrylovEigenSolver\b|\bTPZQuadEigenSolver\b")),
+    ("metis",  ("metis",), re.compile(r"\bRenumType::EMetis\b|\bTPZMetis\b")),
+    ("mkl",    ("mkl",), re.compile(r"\bPardiso\w*\b|\bTPZPardisoSolver\b|\bTPZSpStructMatrix\b")),
+    ("mkl|eigen", ("mkl", "eigen"), re.compile(r"\bTPZSSpStructMatrix\b")),
+    ("eigen",  ("eigen",), re.compile(r"\bTPZEigenSparseMatrix\b")),
+    ("mumps",  ("mumps",), re.compile(r"\bTPZ\w*Mumps\w*\b|\bMumps\w*Solver\b")),
 )
 _GUARDA_RE = {nome: re.compile(r"#\s*(?:el)?if(?:def)?\b[^\n]*\b" + macro + r"\b")
               for nome, macro in RECURSOS.items()}
@@ -346,18 +365,24 @@ _GUARDA_RE = {nome: re.compile(r"#\s*(?:el)?if(?:def)?\b[^\n]*\b" + macro + r"\b
 def recursos_requeridos(codigo: str) -> set:
     """Recursos opcionais do NeoPZ que o código usa SEM guarda de
     pré-processador (`#ifdef PZ_USING_LAPACK` ...). Com guarda o código é
-    portátil: compila e roda em instalações sem o recurso."""
+    portátil: compila e roda em instalações sem o recurso. Um requisito com
+    alternativas aparece como "mkl|eigen"."""
     requeridos = set()
-    for nome, padrao in _REQUER:
-        if padrao.search(codigo or "") and not _GUARDA_RE[nome].search(codigo or ""):
-            requeridos.add(nome)
+    for nome, alternativas, padrao in _REQUER:
+        if not padrao.search(codigo or ""):
+            continue
+        if any(_GUARDA_RE[a].search(codigo or "") for a in alternativas):
+            continue
+        requeridos.add(nome)
     return requeridos
 
 
 def recursos_faltando(codigo: str, prefix: Path) -> list:
     if prefix is None:
         return []
-    return sorted(recursos_requeridos(codigo) - recursos_neopz(prefix))
+    tem = recursos_neopz(prefix)
+    return sorted(r for r in recursos_requeridos(codigo)
+                  if not any(a in tem for a in r.split("|")))
 
 
 # ── CMakeLists.txt ────────────────────────────────────────────────────────────

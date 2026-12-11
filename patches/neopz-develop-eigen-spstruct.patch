@@ -1,0 +1,16 @@
+diff --git a/StrMatrix/TPZSpStructMatrix.cpp b/StrMatrix/TPZSpStructMatrix.cpp
+--- a/StrMatrix/TPZSpStructMatrix.cpp
++++ b/StrMatrix/TPZSpStructMatrix.cpp
+@@ -198,9 +198,10 @@ template<class TVar, class TPar>
+ TPZFYsmpMatrix<TVar> * TPZSpStructMatrix<TVar,TPar>::NewSparseMatrix(const int64_t neq) const {
+ #ifdef USING_MKL
+     return new TPZFYsmpMatrixPardiso<TVar>(neq,neq);
+-#elif USING_EIGEN
+-    return new TPZEigenSparseMatrix<TVar>(neq,neq);
+ #else
++    // TPZEigenSparseMatrix deriva de TPZSYsmpMatrix (simetrica): sem MKL nao ha
++    // matriz esparsa nao simetrica. Use TPZSSpStructMatrix (Eigen) ou MUMPS.
++    PZError << __PRETTY_FUNCTION__ << " requires USING_MKL\n";
+     DebugStop();
+     return nullptr;
+ #endif

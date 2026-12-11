@@ -1,8 +1,8 @@
-# Complete recipe: METIS renumbering, MKL/MUMPS solvers and LAPACK eigenvalues (portable)
+# Complete recipe: METIS renumbering, MKL/Eigen/MUMPS solvers and LAPACK eigenvalues (portable)
 
 How to use NeoPZ's **optional external packages** in code that compiles and
 runs on any installation. Use this when the user asks for METIS, `EMetis`,
-Pardiso/MKL, MUMPS, LAPACK, eigenvalues/eigenvectors, `TPZLapackEigenSolver`
+Pardiso/MKL, Eigen as sparse solver (`USING_EIGEN`, `TPZEigenSparseMatrix`), MUMPS, LAPACK, eigenvalues/eigenvectors, `TPZLapackEigenSolver`
 or `TPZEigenAnalysis`.
 
 ## The rule: packages are a BUILD option of NeoPZ
@@ -12,6 +12,7 @@ or `TPZEigenAnalysis`.
 | METIS | `-DUSING_METIS=ON` | `PZ_USING_METIS` | `RenumType::EMetis` |
 | LAPACK/OpenBLAS | `-DUSING_LAPACK=ON` | `PZ_USING_LAPACK` | `TPZLapackEigenSolver`, BLAS products in `TPZFMatrix` |
 | MKL | `-DUSING_MKL=ON` | `PZ_USING_MKL` | `TPZSSpStructMatrix`/`TPZSpStructMatrix` (Pardiso), LAPACK via MKL |
+| Eigen | `-DUSING_EIGEN=ON` | `PZ_USING_EIGEN` | symmetric `TPZSSpStructMatrix` backed by `TPZEigenSparseMatrix` (Eigen sparse Cholesky/LDLt) when MKL is off; the non-symmetric `TPZSpStructMatrix` still needs MKL |
 | MUMPS | `-DUSING_MUMPS=ON` | `PZ_USING_MUMPS` | `TPZSSpStructMatrixMumps`/`TPZSpStructMatrixMumps` |
 
 The macros come with `NeoPZ::pz` (INTERFACE_COMPILE_DEFINITIONS), so user
@@ -22,9 +23,12 @@ of headers that only exist with the package.
 
 1. **Renumbering** — `TPZLinearAnalysis an(cmesh, RenumType::EMetis)` under
    `#ifdef PZ_USING_METIS`, default constructor otherwise.
-2. **Sparse direct solver** — `#ifdef PZ_USING_MKL` → `TPZSSpStructMatrix`,
-   `#elif defined(PZ_USING_MUMPS)` → `TPZSSpStructMatrixMumps`, `#else` →
-   `TPZSkylineStructMatrix`; all with `TPZStepSolver` + `ELDLt`.
+2. **Sparse direct solver** — `#if defined(PZ_USING_MKL) || defined(PZ_USING_EIGEN)`
+   → `TPZSSpStructMatrix` (its matrix is Pardiso with MKL,
+   `TPZEigenSparseMatrix` with Eigen), `#elif defined(PZ_USING_MUMPS)` →
+   `TPZSSpStructMatrixMumps`, `#else` → `TPZSkylineStructMatrix`; all with
+   `TPZStepSolver` + `ELDLt`. Without MKL and Eigen, `TPZSSpStructMatrix`
+   compiles but stops (`DebugStop`) when it creates the matrix.
 3. **Dense matrices for LAPACK** — assemble with `TPZFStructMatrix<STATE>`
    and `RenumType::ENone` (same equation numbering for K and M), then take
    `an.MatrixSolver<STATE>().Matrix()`.
@@ -46,7 +50,7 @@ electromagnetic `TPZWgma` family) — `TPZMatPoisson` does not.
 
 ```cpp
 // metis_lapack_eigen.cpp — Reference solution: NeoPZ with its optional
-// external packages (METIS, LAPACK, MKL/Pardiso, MUMPS), written so that the
+// external packages (METIS, LAPACK, MKL/Pardiso, Eigen, MUMPS), written so that the
 // SAME source compiles and runs on any installation.
 //
 //   1) -∇²u = 1 on the unit square, u = 0 on the boundary, solved with
@@ -55,7 +59,8 @@ electromagnetic `TPZWgma` family) — `TPZMatPoisson` does not.
 //      with TPZLapackEigenSolver (exact: λ_11 = 2π² ≈ 19.739).
 //
 // The optional packages are switched on when NeoPZ is BUILT
-// (cmake -DUSING_METIS=ON -DUSING_LAPACK=ON -DUSING_MKL=ON / -DUSING_MUMPS=ON)
+// (cmake -DUSING_METIS=ON -DUSING_LAPACK=ON -DUSING_MKL=ON / -DUSING_EIGEN=ON /
+//  -DUSING_MUMPS=ON)
 // and announced to user code by the PZ_USING_* macros that NeoPZ::pz exports.
 
 #include "pzgmesh.h"                     // TPZGeoMesh
@@ -70,8 +75,8 @@ electromagnetic `TPZWgma` family) — `TPZMatPoisson` does not.
 #include "pzstepsolver.h"                // TPZStepSolver
 #include "pzmanvector.h"                 // TPZManVector
 #include "pzfmatrix.h"                   // TPZFMatrix
-#ifdef PZ_USING_MKL
-#include "TPZSSpStructMatrix.h"          // symmetric sparse + Pardiso (MKL)
+#if defined(PZ_USING_MKL) || defined(PZ_USING_EIGEN)
+#include "TPZSSpStructMatrix.h"          // symmetric sparse: Pardiso (MKL) or Eigen
 #elif defined(PZ_USING_MUMPS)
 #include "TPZSSpStructMatrixMumps.h"     // symmetric sparse + MUMPS
 #endif
@@ -148,15 +153,21 @@ void SolvePoisson(TPZCompMesh *cmesh) {
     std::cout << "renumbering: default (NeoPZ built without METIS)\n";
 #endif
 
+#if defined(PZ_USING_MKL) || defined(PZ_USING_EIGEN)
+    // the sparse matrix behind it is TPZSYsmpMatrixPardiso with MKL and
+    // TPZEigenSparseMatrix (Eigen's SimplicialLDLT) with USING_EIGEN
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
 #ifdef PZ_USING_MKL
-    TPZSSpStructMatrix<STATE> strmat(cmesh);          // Pardiso
     std::cout << "solver: Pardiso (MKL)\n";
+#else
+    std::cout << "solver: Eigen sparse LDLt (TPZEigenSparseMatrix)\n";
+#endif
 #elif defined(PZ_USING_MUMPS)
     TPZSSpStructMatrixMumps<STATE> strmat(cmesh);     // MUMPS
     std::cout << "solver: MUMPS\n";
 #else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);      // NeoPZ's own skyline
-    std::cout << "solver: skyline (no MKL/MUMPS)\n";
+    std::cout << "solver: skyline (no MKL/Eigen/MUMPS)\n";
 #endif
     strmat.SetNumThreads(4);
     an.SetStructuralMatrix(strmat);
@@ -225,6 +236,12 @@ void Eigenvalues(TPZGeoMesh *gmesh, int pOrder) {
 
 ## Common mistakes
 
+- **`TPZSSpStructMatrix` guarded only by `PZ_USING_MKL`** — portable, but an
+  Eigen build then falls back to skyline; test `PZ_USING_EIGEN` too.
+- **`TPZSpStructMatrix` (non-symmetric) with Eigen** — `TPZEigenSparseMatrix`
+  is symmetric (derives from `TPZSYsmpMatrix`); only `TPZSSpStructMatrix`
+  uses it. A non-symmetric sparse matrix without MKL means
+  `TPZSpStructMatrixMumps` or `TPZFStructMatrix`/skyline.
 - **`RenumType::EMetis` without `PZ_USING_METIS`** — compiles, then NeoPZ
   stops at runtime because METIS is not linked.
 - **`#include "TPZSSpStructMatrixMumps.h"` outside the guard** — the header

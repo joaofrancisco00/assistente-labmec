@@ -12,32 +12,41 @@ for "JSON input", "read parameters/materials/boundary conditions from a file",
    with **3** coordinates, `pOrder`, domain material id + permeability +
    source, a vector of `BoundaryData`). The NeoPZ code only reads the
    struct; the `json` object never leaks into the mesh/material code.
-2. **Parse** — `json j = json::parse(std::ifstream(file))`. Use `.at("key")`
-   for required keys (throws `json::out_of_range` naming the key) and
+2. **Parse with comments** — the LabMeC input files carry `//` and `/* */`
+   comments, so parse with
+   `json::parse(in, nullptr, /*allow_exceptions=*/true, /*ignore_comments=*/true)`.
+   Plain `json::parse(in)` throws `parse_error` at the first comment.
+3. **Mandatory keys** — check them first, LabMeC style:
+   `if (j.find("key") == j.end())` → error (the research codes call
+   `DebugStop()` there; the recipe throws to print a message). Then `.at("key")`
+   for required values (throws `json::out_of_range` naming the key) and
    `.value("key", default)` for optional ones.
-3. **`from_json(const json&, BoundaryData&)`** — nlohmann calls it for
+4. **`from_json(const json&, BoundaryData&)`** — nlohmann calls it for
    `j.get<BoundaryData>()` / `get<std::vector<BoundaryData>>()`; translate
    `"dirichlet"`/`"neumann"` to the NeoPZ BC types 0/1 there.
-4. **Errors** — wrap the reading in `try { ... } catch (const std::exception &e)`
+5. **Errors** — wrap the reading in `try { ... } catch (const std::exception &e)`
    (every `json::exception` derives from it) and exit with code 1.
-5. **Mesh** — `CreateGeoMeshOnGrid` with the material ids from the file;
+6. **Mesh** — `CreateGeoMeshOnGrid` with the material ids from the file;
    in 2D the 4 boundary ids follow the order bottom, right, top, left.
-6. **Material/BCs** — `TPZDarcyFlow` + `SetConstantPermeability`; the
+7. **Material/BCs** — `TPZDarcyFlow` + `SetConstantPermeability`; the
    source lambda captures the value **by copy** (`[f]`), never a reference
    to the struct. One `CreateBC` per JSON boundary entry.
-7. **Output** — VTK plus a small `summary.json` with `json::dump(2)`.
+8. **Output** — VTK plus a small `summary.json` with `json::dump(2)`.
 
 ## Input file (`problem.json`)
 
 ```json
+// problem.json — input of json_problem_data (2D Darcy, H1)
+// Comments like these are common in LabMeC inputs: parse with ignore_comments = true
 {
   "mesh": {
-    "nDivs": [8, 8],
-    "minX": [0.0, 0.0, 0.0],
+    "nDivs": [8, 8],          // elements in x and y
+    "minX": [0.0, 0.0, 0.0],  // ALWAYS 3 coordinates, even in 2D
     "maxX": [1.0, 1.0, 0.0]
   },
   "pOrder": 2,
   "domain": { "name": "rock", "matId": 1, "permeability": 1.0, "source": 1.0 },
+  /* boundary names follow CreateGeoMeshOnGrid: bottom, right, top, left */
   "boundaries": [
     { "name": "bottom", "matId": 2, "type": "dirichlet", "value": 0.0 },
     { "name": "right",  "matId": 3, "type": "dirichlet", "value": 0.0 },
@@ -56,8 +65,9 @@ target_link_libraries(app PRIVATE NeoPZ::pz nlohmann_json::nlohmann_json)
 ```
 
 Packages: MSYS2 `mingw-w64-ucrt-x86_64-nlohmann-json`, Ubuntu
-`nlohmann-json3-dev`, Homebrew `nlohmann-json`. With a vendored single
-header use `#include "json.hpp"` and add its folder to the include path.
+`nlohmann-json3-dev`, Homebrew `nlohmann-json`. Many LabMeC projects vendor
+the single header in their own `src/` and write `#include "json.hpp"`: then
+add that folder to the include path (no `find_package` needed).
 
 ## Complete code (compilable)
 
@@ -69,7 +79,9 @@ header use `#include "json.hpp"` and add its folder to the include path.
 //
 // Pattern of the recent LabMeC projects: a plain `ProblemData` struct is
 // filled from JSON ONCE (input validation happens here), and the NeoPZ code
-// only reads the struct — never the json object.
+// only reads the struct — never the json object. The input files carry
+// // and /* */ comments, so they are parsed with ignore_comments = true.
+// (Projects that vendor the single header write #include "json.hpp".)
 
 #include <nlohmann/json.hpp>         // nlohmann::json (partner library, header-only)
 #include "pzgmesh.h"                 // TPZGeoMesh
@@ -84,6 +96,7 @@ header use `#include "json.hpp"` and add its folder to the include path.
 #include "pzfmatrix.h"               // TPZFMatrix
 #include "TPZVTKGenerator.h"         // TPZVTKGenerator
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -121,10 +134,21 @@ void from_json(const json &j, BoundaryData &bc) {
     bc.value = j.at("value").get<double>();
 }
 
+// LabMeC-style check of the mandatory keys before reading anything
+void RequireKeys(const json &j, std::initializer_list<const char *> keys, const std::string &where) {
+    for (const char *key : keys) {
+        if (j.find(key) == j.end())
+            throw std::runtime_error("missing key '" + std::string(key) + "' in " + where);
+    }
+}
+
 ProblemData ReadProblemData(const std::string &file) {
     std::ifstream in(file);
     if (!in) throw std::runtime_error("cannot open " + file);
-    const json j = json::parse(in);   // throws json::parse_error on bad JSON
+    // parse(input, callback, allow_exceptions, ignore_comments): plain
+    // json::parse(in) throws parse_error at the first // comment
+    const json j = json::parse(in, nullptr, /*allow_exceptions=*/true, /*ignore_comments=*/true);
+    RequireKeys(j, {"mesh", "domain", "boundaries"}, file);
 
     ProblemData data;
     data.nDivs = j.at("mesh").at("nDivs").get<std::vector<int>>();
@@ -232,6 +256,8 @@ TPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, const ProblemData &data) {
 
 ## Common mistakes
 
+- **`json::parse(in)` on a commented input** — `parse_error` at the first
+  `//`; pass `ignore_comments = true` (4th argument).
 - **`json::parse("problem.json")`** — parses the *string* `problem.json`,
   not the file: pass an `std::ifstream`.
 - **`j["key"]` on a `const json`** — undefined behaviour when the key is
