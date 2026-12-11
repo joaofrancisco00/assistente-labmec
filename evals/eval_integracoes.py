@@ -512,7 +512,7 @@ CASOS = [
         "checks": {
             "nao_usa_wrapper": _codigo_nao_tem(r"\bTPZGmshAPI\b"),
             "cita_reader":     _prosa_tem(r"\bTPZGmshReader\b"),
-            "nega_existencia": _prosa_tem(r"does not exist|doesn't exist|no such class|"
+            "nega_existencia": _prosa_tem(r"do(?:es)? not exist|do(?:es)?n't exist|no such class|"
                                           r"there is no|not part of|não existe|n[aã]o h[aá]"),
         },
     },
