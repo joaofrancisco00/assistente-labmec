@@ -116,6 +116,9 @@ HYBRID_RECIPE_MIN_SCORE = 3.0
 # Pergunta teórica / trecho curto: a melhor receita só entra com rerank alto
 # (eval com LLM: receita certa em 1º lugar com +6.3/+4.2/+2.9 era cortada)
 RECEITA_EXPLICATIVA_MIN = 2.5
+# Classe citada pelo nome que aparece em no máximo N receitas puxa a melhor
+# delas para o contexto (a receita é a única fonte com o fluxo de uso).
+RECEITA_CLASSE_RARA_MAX = 2
 
 INCLUDES_LIXO_CONHECIDOS = {"neopz.h", "pz.h", "pzc.h"}
 

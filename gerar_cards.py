@@ -157,6 +157,20 @@ _NOTAS_CARDS = {
     "TPZHDivApproxCreator": [
         "Set polynomial order with `hdivCreator.SetDefaultOrder(pOrder);` (`HdivFamily()` is a getter taking 0 args; to change family call `SetHdivFamily(HDivFamily::EHDivStandard)` with values from `TPZEnumApproxFamily.h`: `EHDivStandard`, `EHDivConstant`, `EHDivKernel`).",
     ],
+    "TPZLogger": [
+        "`pzlog.h` exists in EVERY NeoPZ build: include it unconditionally (`#include \"pzlog.h\"`), never inside `#ifdef PZ_LOG`. `PZ_LOG` is defined in `pz_config.h`, which `pzlog.h` itself includes, so `#ifdef PZ_LOG` before that include is always false and logging never turns on.",
+        "Only the `TPZLogger` class and the `LOGPZ_DEBUG`/`LOGPZ_INFO` macros depend on the build (`-DUSING_LOG4CXX=ON` defines `PZ_LOG`): put the logger declaration, `TPZLogger::InitializePZLOG()` and those calls inside `#ifdef PZ_LOG ... #endif`. `LOGPZ_WARN`/`LOGPZ_ERROR`/`LOGPZ_FATAL` exist in both builds.",
+        "`TPZLogger()` (default constructor) does NOT exist: `TPZLogger logger(\"myapp.solver\");`. Test `logger.isDebugEnabled()` before building the message.",
+    ],
+    "TPZEigenAnalysis": [
+        "Unrelated to the Eigen3 library: it solves eigen*value* problems and needs LAPACK (`PZ_USING_LAPACK`), not `USING_EIGEN`. Never guard it with `#ifdef PZ_USING_EIGEN`.",
+        "`EigenSolver()` is a template: `an.EigenSolver<STATE>()` — `an.EigenSolver()` without `<STATE>` does not compile. Eigenvalues are complex: `TPZVec<CSTATE> w`, never `TPZVec<STATE>`.",
+        "A generalised problem K x = lambda M x in `TPZEigenAnalysis` needs a material implementing `TPZMatGeneralisedEigenVal`; `TPZMatPoisson` is not one. For a small problem assemble K and M with `TPZFStructMatrix` and use `TPZLapackEigenSolver` directly (see the metis-lapack-eigen recipe).",
+    ],
+    "TPZLapackEigenSolver": [
+        "Unrelated to the Eigen3 library: needs LAPACK (`#ifdef PZ_USING_LAPACK`).",
+        "`SolveEigenProblem(A, w)` / `SolveGeneralisedEigenProblem(A, B, w)` are protected. Public flow: `eig.SetMatrixA(new TPZFMatrix<STATE>(K)); eig.SetMatrixB(new TPZFMatrix<STATE>(M)); eig.SetAsGeneralised(true); TPZVec<CSTATE> w; eig.Solve(w);` (eigenvalues are complex: `CSTATE`).",
+    ],
     "TPZGeoMeshTools": [
         "`CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, use `TPZGeoMeshTools::CreateGeoMesh1D(...)` or allocate nodes manually (`gmesh->NodeVec().AllocateNewElement()`) and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.",
     ],

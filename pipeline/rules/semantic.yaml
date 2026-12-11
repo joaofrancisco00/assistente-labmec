@@ -151,6 +151,18 @@ rules:
     incompativel_com: '\.Solve(?:Generalised)?EigenProblem\s*\(\s*\w+\s*,\s*\w+'
     aviso: "The TPZLapackEigenSolver overloads that take the matrices (SolveEigenProblem(A, w) / SolveGeneralisedEigenProblem(A, B, w)) are protected. Use SetMatrixA(new TPZFMatrix<STATE>(A)), SetMatrixB(...) + SetAsGeneralised(true) and then Solve(w), with TPZVec<CSTATE> w."
 
+  - nome: "Eigen analysis - templated EigenSolver and complex eigenvalues"
+    padrao: '\bTPZEigenAnalysis\b|\bTPZLapackEigenSolver\b|\bTPZKrylovEigenSolver\b'
+    requer: null
+    incompativel_com: '\.EigenSolver\s*\(\s*\)|\bTPZVec\s*<\s*(?:STATE|REAL)\s*>\s+(?:eig\w*|lambda\w*|w)\s*[;({]'
+    aviso: "TPZEigenAnalysis::EigenSolver is a template: call an.EigenSolver<STATE>(), never an.EigenSolver(). Eigenvalues are complex: declare TPZVec<CSTATE> w (and TPZFMatrix<CSTATE> for eigenvectors), never TPZVec<STATE>/TPZVec<REAL>."
+
+  - nome: "pzlog.h - include outside PZ_LOG"
+    padrao: 'pzlog\.h'
+    requer: null
+    incompativel_com: '#\s*if(?:def\s+|\s+defined\s*\(?\s*)PZ_LOG\b[^\n]*\n(?:[ \t]*\n)*[ \t]*#\s*include\s*[<"]pzlog\.h'
+    aviso: "pzlog.h exists in every NeoPZ build and is the header that defines PZ_LOG (through pz_config.h): include it unconditionally. Wrapping #include \"pzlog.h\" in #ifdef PZ_LOG makes the test always false, so logging never turns on. Keep only the TPZLogger declaration, InitializePZLOG() and the LOGPZ_DEBUG/LOGPZ_INFO calls inside #ifdef PZ_LOG."
+
   - nome: "METIS renumbering - guard"
     padrao: 'RenumType::EMetis'
     requer: 'PZ_USING_METIS'

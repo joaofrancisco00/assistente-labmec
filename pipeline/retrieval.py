@@ -14,6 +14,7 @@ from .config import (
     RERANK_MIN_WIKI,
     RERANK_STRONG_RECIPE,
     RECEITA_EXPLICATIVA_MIN,
+    RECEITA_CLASSE_RARA_MAX,
 )
 from .cpp_parser import find_tpz_classes_in_code
 
@@ -188,6 +189,33 @@ def _buscar_cards(wiki_db, classes_citadas, limite: int = K_WIKI) -> list:
             docs.append(match)
     return docs
 
+def _classes_usadas(doc) -> set:
+    return {c.strip() for c in (doc.metadata.get("classes_usadas", "") or "").split(",") if c.strip()}
+
+def _receita_da_classe_rara(wiki_db, pergunta: str, classes_na_pergunta: set) -> list:
+    """Receita garantida quando a pergunta cita pelo nome uma classe que só
+    aparece em 1–2 receitas (ex.: TPZLapackEigenSolver). Essa receita é a
+    única fonte com o fluxo de uso da classe, mas pode ficar fora do pool da
+    busca por similaridade quando a pergunta fala mais do problema (Laplaciano,
+    quadrado unitário) do que da classe. Classes comuns (TPZCompMesh, em 21
+    receitas) não disparam nada. Entre as receitas donas, vence a do rerank."""
+    if not classes_na_pergunta:
+        return []
+    try:
+        receitas = wiki_db.similarity_search(pergunta, k=200, filter={"tipo": "doc_fluxo"})
+    except Exception:
+        return []
+    donas = []
+    for classe in sorted(classes_na_pergunta):
+        com_a_classe = [d for d in receitas
+                        if d.metadata.get("tipo") == "doc_fluxo" and classe in _classes_usadas(d)]
+        if 0 < len(com_a_classe) <= RECEITA_CLASSE_RARA_MAX:
+            donas.extend(com_a_classe)
+    donas = _dedup_docs(donas)
+    if len(donas) > 1:
+        donas = _rerank_docs(pergunta, donas, 1, None, "receita da classe")
+    return donas[:1]
+
 def _classes_por_intencao(pergunta: str) -> set:
     """Classes sugeridas pela intenção da pergunta (MAPA_INTENCAO_CLASSE) —
     cobre o caso em que o usuário pede 'export to vtk' sem citar
@@ -291,7 +319,8 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
         w_reranked = _rerank_docs(pergunta, w_boosted, K_WIKI * 3,
                                   RERANK_MIN_WIKI, "wiki") # Corte antes da reserva de conceitos
         w_docs = _reservar_vagas_conceitos(w_reranked, K_WIKI, K_WIKI_CONCEITOS)
-        w_docs = _dedup_docs(cards_garantidos + receita_explicativa + w_docs)
+        receita_classe = _receita_da_classe_rara(wiki_db, pergunta, find_tpz_classes_in_code(pergunta))
+        w_docs = _dedup_docs(cards_garantidos + receita_classe + receita_explicativa + w_docs)
 
         # Classes cujo card verbatim já entrou em w_docs não precisam duplicar
         # o chunk bruto do .h em h_docs (economiza ~3-8 KB por consulta).

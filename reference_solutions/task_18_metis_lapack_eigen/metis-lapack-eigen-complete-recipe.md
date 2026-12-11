@@ -5,6 +5,12 @@ runs on any installation. Use this when the user asks for METIS, `EMetis`,
 Pardiso/MKL, Eigen as sparse solver (`USING_EIGEN`, `TPZEigenSparseMatrix`), MUMPS, LAPACK, eigenvalues/eigenvectors, `TPZLapackEigenSolver`
 or `TPZEigenAnalysis`.
 
+**Eigen3 ≠ eigenvalues.** `USING_EIGEN` / `PZ_USING_EIGEN` only enables
+`TPZEigenSparseMatrix` (the sparse matrix behind `TPZSSpStructMatrix` without
+MKL). `TPZEigenAnalysis`, `TPZLapackEigenSolver` and `TPZKrylovEigenSolver`
+compute eigen*values* with LAPACK (`PZ_USING_LAPACK`) and do not use the
+Eigen3 library at all.
+
 ## The rule: packages are a BUILD option of NeoPZ
 
 | package | NeoPZ cmake option | macro seen by user code | enables |

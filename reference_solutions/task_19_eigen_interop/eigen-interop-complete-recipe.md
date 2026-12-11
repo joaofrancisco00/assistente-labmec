@@ -5,6 +5,12 @@ How to move data between `TPZFMatrix<STATE>` and Eigen
 Eigen with NeoPZ, convert a `TPZFMatrix`, post-process the stiffness matrix
 or the solution with Eigen, or check a NeoPZ solve.
 
+**Eigen3 ≠ eigenvalues.** Inside NeoPZ the only class that uses the Eigen3
+library is `TPZEigenSparseMatrix` (with `-DUSING_EIGEN=ON`, behind
+`TPZSSpStructMatrix` when MKL is off). `TPZEigenAnalysis`,
+`TPZLapackEigenSolver` and `TPZKrylovEigenSolver` solve eigen*value*
+problems with LAPACK and are unrelated to Eigen3.
+
 ## Step by step
 
 1. **Layout** — `TPZFMatrix` stores its entries contiguously in

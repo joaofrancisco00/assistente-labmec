@@ -2175,3 +2175,33 @@ class TestReceitaEmPerguntaTeorica(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReceitaDaClasseRara(unittest.TestCase):
+    """Rodada 4: a pergunta citava TPZLapackEigenSolver, mas a receita que mostra
+    o fluxo (SetMatrixA/B, TPZVec<CSTATE>) perdia a vaga para receitas de
+    Poisson, e a resposta não compilava 4 rodadas seguidas."""
+
+    @staticmethod
+    def _receita(nome, classes):
+        from langchain_core.documents import Document
+        return Document(page_content=nome, metadata={"tipo": "doc_fluxo", "source": nome,
+                                                     "classes_usadas": ",".join(classes)})
+
+    def _wiki(self, receitas):
+        class _Wiki:
+            def similarity_search(self, query, k=4, filter=None):
+                return list(receitas)
+        return _Wiki()
+
+    def test_classe_em_uma_receita_puxa_a_receita(self):
+        lapack = self._receita("lapack.md", ["TPZLapackEigenSolver", "TPZCompMesh"])
+        outras = [self._receita(f"r{i}.md", ["TPZCompMesh"]) for i in range(5)]
+        docs = pipeline.retrieval._receita_da_classe_rara(
+            self._wiki(outras + [lapack]), "q", {"TPZLapackEigenSolver", "TPZCompMesh"})
+        self.assertEqual([d.metadata["source"] for d in docs], ["lapack.md"])
+
+    def test_classe_comum_nao_puxa_nada(self):
+        outras = [self._receita(f"r{i}.md", ["TPZCompMesh"]) for i in range(5)]
+        self.assertEqual(pipeline.retrieval._receita_da_classe_rara(
+            self._wiki(outras), "q", {"TPZCompMesh"}), [])
