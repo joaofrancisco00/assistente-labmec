@@ -15,6 +15,16 @@
   Then run each binary in `reference_solutions/build_develop/` — compiling is not
   enough (e.g. PostProcessError and manual node allocation bugs only show at runtime).
   `gmsh_reader` needs the mesh path: `./gmsh_reader ../task_11_gmsh_reader/square.msh`.
+- External-library integrations (Gmsh API, nlohmann::json, Eigen3, METIS/LAPACK/MKL/MUMPS):
+  registry and CMake generation live in `pipeline/integracoes.py`; recipes are
+  `reference_solutions/task_16..19` (built by the same CMakeLists only when the partner
+  library is found). NeoPZ itself should be built with
+  `-DUSING_LAPACK=ON -DUSING_METIS=ON -DUSING_OMP=ON` after applying
+  `patches/neopz-develop-lapack312.patch` (LAPACK >= 3.9.1 hidden Fortran string lengths
+  + missing `cblas.h` outside MKL/macOS). Packages: MSYS2 `mingw-w64-ucrt-x86_64-{gmsh,nlohmann-json,eigen3,metis,openblas,catch}`,
+  Ubuntu `libgmsh-dev nlohmann-json3-dev libeigen3-dev libmetis-dev liblapacke-dev libopenblas-dev catch2`.
+  Check the environment without spending API quota:
+  `uv run evals/eval_integracoes.py --receitas --executar` (the LLM run drops `--receitas`).
 - Regenerate only the enum values index (no Chroma reindex): `uv run indexer.py --so-enums`
 - Regenerate only the class→namespace index: `uv run indexer.py --so-namespaces`
   (needed once after pulling this change if `banco_chroma_develop/` predates it)

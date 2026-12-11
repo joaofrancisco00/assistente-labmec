@@ -13,6 +13,7 @@ from .config import (
     HEADERS_SISTEMA,
 )
 from .compilation import _BLOCO_CODIGO_RE, _extrair_blocos_codigo, _neopz_prefix, _include_flags
+from .integracoes import header_parceiro
 from .retrieval import _pergunta_e_explicativa
 
 _NEGACAO_CLASSE_RE = re.compile(
@@ -80,11 +81,16 @@ def _validar_includes(codigo: str, headers_whitelist: set) -> dict:
     if not headers_whitelist:
         return {}
     usados = _extrair_includes(codigo, apenas_aspas=True)
+    caminhos = {Path(c).name: c for c in _INCLUDE_ASPAS_RE.findall(codigo)}
     problemas = {}
     for inc in usados:
         if inc in HEADERS_SISTEMA:
             continue
         if inc not in headers_whitelist:
+            # Header de biblioteca parceira (#include "gmsh.h", "json.hpp"...)
+            # é legítimo; header TPZ* inventado continua bloqueado.
+            if header_parceiro(caminhos.get(inc, inc)) and not inc.startswith("TPZ"):
+                continue
             problemas[inc] = difflib.get_close_matches(inc, headers_whitelist, n=3, cutoff=0.5)
     return problemas
 

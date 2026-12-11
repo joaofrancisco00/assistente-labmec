@@ -157,6 +157,14 @@ MAPA_INTENCAO_CLASSE = {
         "TPZMatBase", "TPZMaterialDataT", "TPZMaterialData",
     ],
     r"neighbou?r|vizinho|geoelside": ["TPZGeoElSide", "TPZGeoEl"],
+    # Integrações com bibliotecas externas (receitas task_16..19)
+    r"gmsh\s*(?:c\+\+\s*)?api|<gmsh\.h>|gmsh::model|physical\s+group": ["TPZGmshReader"],
+    r"eigenval|eigenvec|autovalor|autovetor|\blapack\b": [
+        "TPZLapackEigenSolver", "TPZEigenAnalysis", "TPZFStructMatrix",
+    ],
+    r"\bmetis\b|\bemetis\b|renumber|renumera": ["TPZLinearAnalysis", "TPZAnalysis"],
+    r"\bmumps\b|pardiso|\bmkl\b": ["TPZSSpStructMatrix", "TPZSkylineStructMatrix"],
+    r"\beigen\s*3\b|\beigen::|<eigen/|eigen\s+(?:library|matri)": ["TPZFMatrix", "TPZFStructMatrix"],
 }
 
 HEADERS_SISTEMA = {"math.h", "stdio.h", "stdlib.h", "string.h", "assert.h",

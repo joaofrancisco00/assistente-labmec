@@ -1,0 +1,16 @@
+{
+  "mesh": {
+    "nDivs": [8, 8],
+    "minX": [0.0, 0.0, 0.0],
+    "maxX": [1.0, 1.0, 0.0]
+  },
+  "pOrder": 2,
+  "domain": { "name": "rock", "matId": 1, "permeability": 1.0, "source": 1.0 },
+  "boundaries": [
+    { "name": "bottom", "matId": 2, "type": "dirichlet", "value": 0.0 },
+    { "name": "right",  "matId": 3, "type": "dirichlet", "value": 0.0 },
+    { "name": "top",    "matId": 4, "type": "dirichlet", "value": 1.0 },
+    { "name": "left",   "matId": 5, "type": "neumann",   "value": 0.0 }
+  ],
+  "output": { "vtkFile": "json_darcy", "vtkResolution": 1 }
+}

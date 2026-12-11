@@ -35,3 +35,46 @@ foreach(alvo poisson2d elasticidade2d darcy_misto2d darcy_h1_2d manual_geomesh l
     target_link_libraries(${alvo} PRIVATE NeoPZ::pz)
     target_include_directories(${alvo} PRIVATE ${PZ_INCLUDE_DIRS})
 endforeach()
+
+# ── Integrações com APIs externas (tasks 16–19) ───────────────────────────────
+# Cada receita só entra se a biblioteca parceira for encontrada: o build das
+# receitas antigas não passa a exigir Gmsh/Eigen/nlohmann. Funciona em Linux,
+# macOS e Windows (MSYS2: -DCMAKE_PREFIX_PATH=/ucrt64 se preciso).
+get_target_property(_pz_deps NeoPZ::pz INTERFACE_LINK_LIBRARIES)
+if(_pz_deps MATCHES "OpenMP::")
+    find_package(OpenMP REQUIRED)   # libpz estático (MSYS2) exporta OpenMP::OpenMP_CXX
+endif()
+
+add_executable(metis_lapack_eigen task_18_metis_lapack_eigen/metis_lapack_eigen.cpp)
+target_link_libraries(metis_lapack_eigen PRIVATE NeoPZ::pz)
+target_include_directories(metis_lapack_eigen PRIVATE ${PZ_INCLUDE_DIRS})
+
+find_path(GMSH_INCLUDE_DIR gmsh.h)
+find_library(GMSH_LIBRARY NAMES gmsh libgmsh)
+if(GMSH_INCLUDE_DIR AND GMSH_LIBRARY)
+    add_executable(gmsh_api task_16_gmsh_api/gmsh_api.cpp)
+    target_link_libraries(gmsh_api PRIVATE NeoPZ::pz ${GMSH_LIBRARY})
+    target_include_directories(gmsh_api PRIVATE ${PZ_INCLUDE_DIRS} ${GMSH_INCLUDE_DIR})
+else()
+    message(STATUS "Gmsh SDK nao encontrado: receita gmsh_api pulada")
+endif()
+
+find_package(nlohmann_json 3 QUIET)
+if(nlohmann_json_FOUND)
+    add_executable(json_problem_data task_17_json_problem_data/json_problem_data.cpp)
+    target_link_libraries(json_problem_data PRIVATE NeoPZ::pz nlohmann_json::nlohmann_json)
+    target_include_directories(json_problem_data PRIVATE ${PZ_INCLUDE_DIRS})
+    # o binário lê ./problem.json
+    configure_file(task_17_json_problem_data/problem.json problem.json COPYONLY)
+else()
+    message(STATUS "nlohmann_json nao encontrado: receita json_problem_data pulada")
+endif()
+
+find_package(Eigen3 QUIET NO_MODULE)
+if(TARGET Eigen3::Eigen)
+    add_executable(eigen_interop task_19_eigen_interop/eigen_interop.cpp)
+    target_link_libraries(eigen_interop PRIVATE NeoPZ::pz Eigen3::Eigen)
+    target_include_directories(eigen_interop PRIVATE ${PZ_INCLUDE_DIRS})
+else()
+    message(STATUS "Eigen3 nao encontrado: receita eigen_interop pulada")
+endif()

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from .compilation import (
+    _ENV_COMPILADOR,
     _LINHA_ERRO_RE,
     _compilador_disponivel,
     _extrair_blocos_codigo,
@@ -19,6 +20,14 @@ from .compilation import (
 )
 from .config import MAX_ERROS_RELATADOS, TIMEOUT_BUILD, TIMEOUT_EXECUCAO
 from .cpp_parser import remover_comentarios
+from .integracoes import (
+    descrever_faltando,
+    dica_prefix_path,
+    flags_link_transitivas,
+    flags_parceiras,
+    gerar_cmakelists,
+    recursos_faltando,
+)
 
 _MAX_LINHAS_SAIDA = 20
 _MAX_CHARS_SAIDA = 2000
@@ -32,6 +41,7 @@ _MAX_VTKS, _MAX_BYTES_VTK = 5, 50_000_000
 _PEDE_VTK_RE = re.compile(r'\bPostProcess\s*\(|\bTPZVTKGenerator\b')
 _INCLUDE_LINHA_RE = re.compile(r'^\s*#\s*include\b[^\n]*', re.MULTILINE)
 _ARQUIVO_MSH_RE = re.compile(r'"([^"\n]+\.msh)"')
+_ARQUIVO_JSON_RE = re.compile(r'"([^"\n/\\]+\.json)"')
 _FALHA_ARQUIVO_RE = re.compile(
     r"Couldn't open the file|Cannot open (?:the )?file|Failed to open file",
     re.IGNORECASE)
@@ -157,8 +167,17 @@ def _checar_resultado(codigo: str, vtks: dict) -> list:
 
 
 def _preparar_arquivos_entrada(codigo: str, pasta_tmp: Path) -> set:
+    """Copia para a pasta de execução os arquivos de entrada que o programa
+    lê: os .msh das receitas (o primeiro serve de padrão para qualquer nome
+    de .msh citado no código) e os .json de parâmetros (idem para .json)."""
+    copiados = _copiar_amostras(codigo, pasta_tmp, "*.msh", _ARQUIVO_MSH_RE)
+    copiados |= _copiar_amostras(codigo, pasta_tmp, "*.json", _ARQUIVO_JSON_RE)
+    return copiados
+
+
+def _copiar_amostras(codigo: str, pasta_tmp: Path, padrao: str, regex) -> set:
     copiados = set()
-    mshs = sorted(_RAIZ_RECEITAS.glob("task_*/*.msh")) if _RAIZ_RECEITAS.is_dir() else []
+    mshs = sorted(_RAIZ_RECEITAS.glob(f"task_*/{padrao}")) if _RAIZ_RECEITAS.is_dir() else []
     for msh in mshs:
         destino = pasta_tmp / msh.name
         if not destino.exists():
@@ -166,7 +185,7 @@ def _preparar_arquivos_entrada(codigo: str, pasta_tmp: Path) -> set:
             copiados.add(msh.name)
     if mshs:
         padrao_msh = mshs[0]
-        for nome_rel in _ARQUIVO_MSH_RE.findall(codigo):
+        for nome_rel in regex.findall(codigo):
             alvo = pasta_tmp / Path(nome_rel).name
             if not alvo.exists():
                 shutil.copy(padrao_msh, alvo)
@@ -186,17 +205,33 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
         return {"status": "indisponivel", "motivo": "NeoPZ library or compiler not found"}
 
     codigo_extraido = _extrair_blocos_codigo(resposta)
+    parceiras = flags_parceiras(codigo_extraido, compilador, linkar=True)
+    if parceiras["faltando"]:
+        return {"status": "indisponivel", "motivo": descrever_faltando(parceiras["faltando"])}
+    faltam = recursos_faltando(codigo_extraido, prefix)
+    if faltam:
+        return {"status": "indisponivel",
+                "motivo": "this NeoPZ installation was built without "
+                          + ", ".join(f.upper() for f in faltam)
+                          + " (rebuild with USING_" + "=ON, USING_".join(f.upper() for f in faltam)
+                          + "=ON, or guard the code with #ifdef PZ_USING_"
+                          + "/PZ_USING_".join(f.upper() for f in faltam) + ")"}
+    transitivas = flags_link_transitivas(prefix)
     with tempfile.TemporaryDirectory() as tmp:
         pasta_tmp = Path(tmp)
         fonte = pasta_tmp / "main.cpp"
         programa = pasta_tmp / ("programa.exe" if os.name == "nt" else "programa")
         fonte.write_text(_montar_tu(codigo_extraido), encoding="utf-8")
         extra_libs = ["-latomic"] if os.name == "nt" and biblioteca.suffix == ".a" else []
-        cmd = [compilador, "-std=gnu++17", "-O0", "-w", *_definicoes(prefix), *includes,
-               str(fonte), "-o", str(programa),
-               f"-Wl,-rpath,{biblioteca.parent}", str(biblioteca), *extra_libs]
+        omp = ["-fopenmp"] if "-fopenmp" in transitivas else []
+        cmd = [compilador, "-std=gnu++17", "-O0", "-w", *omp, *_definicoes(prefix), *includes,
+               *parceiras["cflags"], str(fonte), "-o", str(programa),
+               f"-Wl,-rpath,{biblioteca.parent}", str(biblioteca),
+               *[f for f in transitivas if f != "-fopenmp"],
+               *parceiras["ldflags"], *extra_libs]
         try:
-            build = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_BUILD)
+            build = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_BUILD,
+                                   env=_ENV_COMPILADOR)
         except subprocess.TimeoutExpired:
             return {"status": "timeout_build"}
         if build.returncode != 0:
@@ -286,19 +321,10 @@ def _descrever_falha_execucao(execucao: dict) -> str:
     return "\n".join(partes)
 
 
-def _gerar_cmakelists(nome: str = "neopz_app") -> str:
-    return f"""cmake_minimum_required(VERSION 3.14)
-project({nome} CXX)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-
-find_package(NeoPZ REQUIRED)
-
-add_executable({nome} main.cpp)
-target_link_libraries({nome} PRIVATE NeoPZ::pz)
-target_include_directories({nome} PRIVATE ${{PZ_INCLUDE_DIRS}})
-"""
+def _gerar_cmakelists(nome: str = "neopz_app", codigo: str = "") -> str:
+    """CMakeLists.txt do programa; com `codigo`, inclui os find_package das
+    bibliotecas parceiras que ele usa (Gmsh, nlohmann::json, Eigen3...)."""
+    return gerar_cmakelists(nome, codigo)
 
 
 def _instrucoes_cmake(resposta: str, nome: str = "neopz_app") -> str:
@@ -308,10 +334,13 @@ def _instrucoes_cmake(resposta: str, nome: str = "neopz_app") -> str:
     neopz_dir = _dir_cmake(prefix).as_posix() if prefix else "/path/to/neopz/lib/cmake/neopz"
     compilador = _compilador_disponivel()
     cxx = f" \\\n      -DCMAKE_CXX_COMPILER={compilador}" if compilador else ""
+    codigo = _extrair_blocos_codigo(resposta)
+    if flags_parceiras(codigo)["usadas"] and dica_prefix_path():
+        cxx += f" \\\n      -DCMAKE_PREFIX_PATH={dica_prefix_path()}"
     return (
         "**How to build and run** — save the code as `main.cpp` and, next to it, this "
         "`CMakeLists.txt`:\n\n"
-        f"```cmake\n{_gerar_cmakelists(nome)}```\n\n"
+        f"```cmake\n{_gerar_cmakelists(nome, codigo)}```\n\n"
         "```bash\n"
         f"cmake -S . -B build -DNeoPZ_DIR={neopz_dir}{cxx}\n"
         "cmake --build build\n"

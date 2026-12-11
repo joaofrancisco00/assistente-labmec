@@ -107,3 +107,58 @@ rules:
     requer: null
     incompativel_com: '(?:\.|->)\s*EvaluateError\s*\('
     aviso: "Do NOT call cmesh->EvaluateError(...) directly (it aborts at runtime with DebugStop unless ElementSolution and error vector sizes are manually synchronized). Always compute exact L2/H1 errors through TPZLinearAnalysis: an.SetExact(exactSol, pOrder); TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);"
+
+  # ── Integrações com bibliotecas externas (Gmsh, nlohmann::json, Eigen3, METIS/LAPACK/MUMPS) ──
+  - nome: "Gmsh API - synchronize before physical groups"
+    padrao: 'gmsh::model::(?:geo|occ)::add'
+    requer: 'gmsh::model::(?:geo|occ)::synchronize'
+    incompativel_com: null
+    aviso: "Gmsh API: after creating entities with gmsh::model::geo::add* (or occ::add*) you MUST call gmsh::model::geo::synchronize() (occ::synchronize()) before addPhysicalGroup and mesh::generate."
+
+  - nome: "Gmsh API - physical groups"
+    padrao: 'gmsh::model::mesh::generate'
+    requer: 'addPhysicalGroup'
+    incompativel_com: null
+    aviso: "Gmsh API: create physical groups (gmsh::model::addPhysicalGroup + setPhysicalName) for the domain AND for every boundary before writing the .msh. TPZGmshReader turns physical groups into material ids; elements outside physical groups are not written."
+
+  - nome: "Gmsh API - initialize"
+    padrao: 'gmsh::model::'
+    requer: 'gmsh::initialize\s*\('
+    incompativel_com: null
+    aviso: "Gmsh API: call gmsh::initialize() before any gmsh::model call and gmsh::finalize() at the end."
+
+  - nome: "Gmsh - msh version readable by TPZGmshReader"
+    padrao: '\bTPZGmshReader\b'
+    requer: null
+    incompativel_com: 'MshFileVersion"\s*,\s*2'
+    aviso: "TPZGmshReader reads only msh 3.x and 4.x files: set Mesh.MshFileVersion to 4.1, not 2.2."
+
+  - nome: "nlohmann::json - parse a file, not its name"
+    padrao: '\bjson\b'
+    requer: null
+    incompativel_com: 'json::parse\s*\(\s*"[^"]*\.json"'
+    aviso: "json::parse(\"file.json\") parses the literal string, not the file. Open an std::ifstream and pass it: json j = json::parse(std::ifstream(\"file.json\"))."
+
+  - nome: "Eigen3 - TPZFMatrix is column-major"
+    padrao: '\bTPZFMatrix\b'
+    requer: null
+    incompativel_com: 'Eigen::Map\s*<[^;]*RowMajor'
+    aviso: "TPZFMatrix stores its entries in column-major order (Eigen's default). Map it with Eigen::Map<Eigen::MatrixXd>(&A(0,0), A.Rows(), A.Cols()), never with Eigen::RowMajor."
+
+  - nome: "LAPACK eigen solver - public API"
+    padrao: '\bTPZLapackEigenSolver\b'
+    requer: null
+    incompativel_com: '\.Solve(?:Generalised)?EigenProblem\s*\(\s*\w+\s*,\s*\w+'
+    aviso: "The TPZLapackEigenSolver overloads that take the matrices (SolveEigenProblem(A, w) / SolveGeneralisedEigenProblem(A, B, w)) are protected. Use SetMatrixA(new TPZFMatrix<STATE>(A)), SetMatrixB(...) + SetAsGeneralised(true) and then Solve(w), with TPZVec<CSTATE> w."
+
+  - nome: "METIS renumbering - guard"
+    padrao: 'RenumType::EMetis'
+    requer: 'PZ_USING_METIS'
+    incompativel_com: null
+    aviso: "RenumType::EMetis only works when NeoPZ was built with USING_METIS=ON. Guard it with #ifdef PZ_USING_METIS and fall back to the default TPZLinearAnalysis(cmesh) constructor."
+
+  - nome: "MUMPS struct matrix - guard"
+    padrao: '\bTPZS?SpStructMatrixMumps\b'
+    requer: 'PZ_USING_MUMPS'
+    incompativel_com: null
+    aviso: "TPZSSpStructMatrixMumps/TPZSpStructMatrixMumps exist only when NeoPZ was built with USING_MUMPS=ON. Put the #include and the use inside #ifdef PZ_USING_MUMPS with a TPZSkylineStructMatrix fallback."
