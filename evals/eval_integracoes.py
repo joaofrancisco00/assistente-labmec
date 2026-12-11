@@ -8,6 +8,7 @@ Uso:
     uv run evals/eval_integracoes.py --executar         # também linka e roda os programas
     uv run evals/eval_integracoes.py --casos gmsh_api,json_problem_data
     uv run evals/eval_integracoes.py --tipo teoria         # só perguntas teóricas (ou --tipo codigo)
+    uv run evals/eval_integracoes.py --conjunto validacao  # 29 perguntas novas (casos_validacao.py)
     uv run evals/eval_integracoes.py --receitas --executar
         # SEM LLM: passa as receitas de referência (reference_solutions/task_16..23)
         # pelas mesmas verificações — confere o ambiente (SDKs parceiros, NeoPZ com
@@ -21,56 +22,23 @@ import argparse
 import datetime
 import json
 import os
-import re
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pipeline.compilation import _compilar_codigo, _extrair_blocos_codigo
-from pipeline.cpp_parser import remover_comentarios
+from pipeline.compilation import _compilar_codigo
 from pipeline.execucao import _executar_codigo
-from pipeline.semantic_check import validar_semantica
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from checks_eval import (  # noqa: E402
+    _codigo_nao_tem, _compilou, _executou, _nao_tem, _prosa_tem,
+    _sem_avisos_semanticos, _tem,
+)
 
 RAIZ = Path(__file__).resolve().parent.parent
 RECEITAS = RAIZ / "reference_solutions"
-
-
-def _codigo(r: dict) -> str:
-    return remover_comentarios(_extrair_blocos_codigo(r["resposta"]) or r["resposta"])
-
-
-def _tem(padrao: str):
-    """Check: o CÓDIGO (sem comentários) casa o regex."""
-    return lambda r: re.search(padrao, _codigo(r)) is not None
-
-
-def _nao_tem(padrao: str):
-    return lambda r: re.search(padrao, _codigo(r)) is None
-
-
-def _codigo_nao_tem(padrao: str):
-    """Como _nao_tem, mas só olha blocos de código: citar o nome na prosa
-    para dizer que ele NÃO existe é a resposta certa."""
-    return lambda r: re.search(padrao, remover_comentarios(
-        _extrair_blocos_codigo(r["resposta"]) or "")) is None
-
-
-def _prosa_tem(padrao: str):
-    return lambda r: re.search(padrao, r["resposta"], re.IGNORECASE) is not None
-
-
-def _compilou(r: dict) -> bool:
-    return r["compilacao"]["status"] == "ok"
-
-
-def _executou(r: dict) -> bool:
-    return r.get("execucao", {}).get("status") == "ok"
-
-
-def _sem_avisos_semanticos(r: dict) -> bool:
-    return not validar_semantica(r["resposta"], r.get("pergunta"))
 
 
 _WRAPPER_INVENTADO = r"\bTPZ(?:Gmsh(?!Reader)\w*|Json\w*|JSON\w*|EigenMatrix\w*|Eigen3\w*|Metis(?!\w*Renum)\w*)\b"
@@ -529,14 +497,20 @@ def _argumentos():
                         help="só perguntas teóricas ou só de código")
     parser.add_argument("--receitas", action="store_true",
                         help="sem LLM: usa as receitas de referência como resposta")
+    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos"),
+                        default="integracoes",
+                        help="integracoes: as 33 perguntas usadas no ajuste; validacao: perguntas "
+                             "novas que o assistente nunca viu (evals/casos_validacao.py)")
     args = parser.parse_args()
-    casos = CASOS
+    from casos_validacao import CASOS_VALIDACAO
+    casos = {"integracoes": CASOS, "validacao": CASOS_VALIDACAO,
+             "todos": CASOS + CASOS_VALIDACAO}[args.conjunto]
     if args.casos:
         pedidos = set(args.casos.split(","))
-        desconhecidos = pedidos - {c["nome"] for c in CASOS}
+        desconhecidos = pedidos - {c["nome"] for c in casos}
         if desconhecidos:
             parser.error(f"casos desconhecidos: {', '.join(sorted(desconhecidos))}")
-        casos = [c for c in CASOS if c["nome"] in pedidos]
+        casos = [c for c in casos if c["nome"] in pedidos]
     if args.tipo:
         casos = [c for c in casos if c.get("tipo", "codigo") == args.tipo]
     if args.receitas:
@@ -615,11 +589,12 @@ def main():
           + ("" if ok_total == total else f"  ({total - ok_total} FALHARAM)"))
     print("=" * 60)
 
-    saida = RAIZ / "logs" / f"eval_integracoes_{modo}_{datetime.datetime.now():%Y%m%d_%H%M%S}.json"
+    saida = RAIZ / "logs" / (f"eval_integracoes_{args.conjunto}_{modo}_"
+                             f"{datetime.datetime.now():%Y%m%d_%H%M%S}.json")
     saida.parent.mkdir(parents=True, exist_ok=True)
     saida.write_text(json.dumps({
         "quando": datetime.datetime.now().isoformat(timespec="seconds"),
-        "modo": modo, "executar": args.executar,
+        "modo": modo, "conjunto": args.conjunto, "executar": args.executar,
         "resultado": f"{ok_total}/{total}", "casos": resultados,
     }, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Rodada salva em {saida}")
