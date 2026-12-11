@@ -151,7 +151,10 @@ class TestCMakeDeVerdade(unittest.TestCase):
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
                 self.assertEqual(proc.returncode, 0, proc.stdout[-2000:] + proc.stderr[-2000:])
             binario = build / ("receita.exe" if os.name == "nt" else "receita")
-            proc = subprocess.run([str(binario)], cwd=tmp, capture_output=True, timeout=120)
+            # mesmo ambiente do pipeline: no Windows as DLLs do toolchain que
+            # compilou vêm antes das do Git (senão 0xC0000005)
+            env = execucao._env_execucao(compilador, execucao._biblioteca_pz(prefix))
+            proc = subprocess.run([str(binario)], cwd=tmp, capture_output=True, timeout=120, env=env)
             self.assertEqual(proc.returncode, 0)
 
 

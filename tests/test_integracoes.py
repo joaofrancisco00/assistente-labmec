@@ -185,6 +185,20 @@ class TestMontagemTU(unittest.TestCase):
         self.assertLess(tu.index("#ifdef PZ_USING_MUMPS"), tu.index("TPZSSpStructMatrixMumps.h"))
         self.assertLess(tu.index('#include "pzcmesh.h"'), tu.index("#ifdef"))
 
+    def test_bloco_so_de_includes_vai_para_fora_do_main(self):
+        # Rodada 4 (eigen_esparso_neopz): o #if/#else de includes ficava no
+        # corpo do trecho, dentro do main() gerado, e o g++ acusava
+        # 'TPZSkylineStructMatrix' was not declared num codigo correto.
+        codigo = ('#if defined(PZ_USING_EIGEN)\n#include "TPZSSpStructMatrix.h"\n#else\n'
+                  '#include "pzskylstrmatrix.h"\n#endif\n#include "pzstepsolver.h"\n\n'
+                  '#if defined(PZ_USING_EIGEN)\n    TPZSSpStructMatrix<STATE> strmat(cmesh);\n'
+                  '#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n'
+                  'strmat.SetNumThreads(4);')
+        tu = _montar_tu(codigo)
+        self.assertLess(tu.index('#include "pzskylstrmatrix.h"'), tu.index("int main"))
+        self.assertLess(tu.index("int main"), tu.index("TPZSkylineStructMatrix<STATE> strmat"))
+        self.assertEqual(tu.count("#if defined(PZ_USING_EIGEN)"), 2)
+
 
 class TestBlocosCercados(unittest.TestCase):
     def test_bloco_cmake_antes_do_cpp_nao_vira_codigo(self):
@@ -399,7 +413,13 @@ class TestCompilacaoEExecucaoReais(unittest.TestCase):
             (Path(tmp) / "CMakeLists.txt").write_text(I.gerar_cmakelists("app", codigo))
             neopz_dir = pipeline._neopz_prefix() / "lib" / "cmake" / "neopz"
             env = {**os.environ, "LC_ALL": "C"}
-            cfg = subprocess.run(["cmake", "-S", tmp, "-B", f"{tmp}/b", f"-DNeoPZ_DIR={neopz_dir}"],
+            # no Windows sem gerador explícito o CMake tenta NMake (MSVC)
+            gen = (["-G", "MinGW Makefiles"]
+                   if os.name == "nt" and shutil.which("mingw32-make") and not shutil.which("ninja")
+                   else [])
+            compilador = Path(pipeline._compilador_disponivel()).as_posix()
+            cfg = subprocess.run(["cmake", "-S", tmp, "-B", f"{tmp}/b", *gen, f"-DNeoPZ_DIR={neopz_dir}",
+                                  f"-DCMAKE_CXX_COMPILER={compilador}"],
                                  capture_output=True, text=True, env=env)
             self.assertEqual(cfg.returncode, 0, cfg.stderr[-2000:])
             bld = subprocess.run(["cmake", "--build", f"{tmp}/b"], capture_output=True, text=True, env=env)

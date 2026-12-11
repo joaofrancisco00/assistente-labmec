@@ -35,24 +35,49 @@ _ABRE_COND_RE  = re.compile(r'^\s*#\s*if(?:n?def)?\b')
 _FECHA_COND_RE = re.compile(r'^\s*#\s*endif\b')
 
 
-def _montar_tu(codigo: str) -> str:
+_SO_PREPROCESSADOR_RE = re.compile(r'^\s*(?:#|//|$)')
+
+
+def _separar_includes(codigo: str) -> tuple[list, list]:
+    """Separa as linhas de topo (#include e blocos #if...#endif feitos só de
+    diretivas) do corpo do trecho. Um bloco condicional só de includes vai
+    inteiro para o topo, com o #if junto: içar só o #include incluiria
+    headers de recursos que não existem na instalação (ex.:
+    TPZSSpStructMatrixMumps.h sem MUMPS), e deixá-lo no corpo o colocaria
+    dentro de main(), onde um header não compila."""
     includes, corpo = [], []
-    profundidade = 0
+    bloco, profundidade = [], 0
     for linha in codigo.splitlines():
+        if profundidade:
+            bloco.append(linha)
+            if _ABRE_COND_RE.match(linha):
+                profundidade += 1
+            elif _FECHA_COND_RE.match(linha):
+                profundidade -= 1
+                if not profundidade:
+                    so_diretivas = all(_SO_PREPROCESSADOR_RE.match(b) for b in bloco)
+                    (includes if so_diretivas else corpo).extend(bloco)
+                    bloco = []
+            continue
         if _ABRE_COND_RE.match(linha):
-            profundidade += 1
-        elif _FECHA_COND_RE.match(linha):
-            profundidade = max(0, profundidade - 1)
-        # #include dentro de #ifdef PZ_USING_MKL ... fica no lugar: içá-lo
-        # para o topo incluiria headers de recursos que não existem na
-        # instalação (ex.: TPZSSpStructMatrixMumps.h sem MUMPS)
-        eh_include = _INCLUDE_LINHA_RE.match(linha) and profundidade == 0
-        (includes if eh_include else corpo).append(linha)
+            bloco, profundidade = [linha], 1
+        elif _INCLUDE_LINHA_RE.match(linha):
+            includes.append(linha)
+        else:
+            corpo.append(linha)
+    corpo.extend(bloco)   # #if sem #endif: fica no corpo como veio
+    return includes, corpo
+
+
+def _montar_tu(codigo: str) -> str:
+    includes, corpo = _separar_includes(codigo)
 
     vistos, incs = set(), []
     for inc in includes:
         chave = inc.strip()
-        if chave not in vistos:
+        if not _INCLUDE_LINHA_RE.match(chave):   # diretiva de bloco condicional
+            incs.append(chave)
+        elif chave not in vistos:
             vistos.add(chave)
             incs.append(chave)
 
