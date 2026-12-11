@@ -9,6 +9,7 @@ Uso:
     uv run evals/eval_integracoes.py --casos gmsh_api,json_problem_data
     uv run evals/eval_integracoes.py --tipo teoria         # só perguntas teóricas (ou --tipo codigo)
     uv run evals/eval_integracoes.py --conjunto validacao  # 29 perguntas novas (casos_validacao.py)
+    uv run evals/eval_integracoes.py --conjunto reserva    # 30 inéditas guardadas (casos_reserva.py)
     uv run evals/eval_integracoes.py --receitas --executar
         # SEM LLM: passa as receitas de referência (reference_solutions/task_16..23)
         # pelas mesmas verificações — confere o ambiente (SDKs parceiros, NeoPZ com
@@ -497,14 +498,15 @@ def _argumentos():
                         help="só perguntas teóricas ou só de código")
     parser.add_argument("--receitas", action="store_true",
                         help="sem LLM: usa as receitas de referência como resposta")
-    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos"),
+    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos", "reserva"),
                         default="integracoes",
                         help="integracoes: as 33 perguntas usadas no ajuste; validacao: perguntas "
                              "novas que o assistente nunca viu (evals/casos_validacao.py)")
     args = parser.parse_args()
+    from casos_reserva import CASOS_RESERVA
     from casos_validacao import CASOS_VALIDACAO
     casos = {"integracoes": CASOS, "validacao": CASOS_VALIDACAO,
-             "todos": CASOS + CASOS_VALIDACAO}[args.conjunto]
+             "todos": CASOS + CASOS_VALIDACAO, "reserva": CASOS_RESERVA}[args.conjunto]
     if args.casos:
         pedidos = set(args.casos.split(","))
         desconhecidos = pedidos - {c["nome"] for c in casos}

@@ -447,3 +447,24 @@ class TestCompilacaoEExecucaoReais(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestConjuntosSeparados(unittest.TestCase):
+    """Os conjuntos de validação e de reserva só servem se forem inéditos:
+    nenhuma pergunta ou nome pode repetir outro conjunto."""
+
+    def test_sem_sobreposicao(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "evals"))
+        import eval_integracoes as ev
+        from casos_reserva import CASOS_RESERVA
+        from casos_validacao import CASOS_VALIDACAO
+        conjuntos = {"integracoes": ev.CASOS, "validacao": CASOS_VALIDACAO, "reserva": CASOS_RESERVA}
+        nomes, perguntas = [], []
+        for casos in conjuntos.values():
+            nomes += [c["nome"] for c in casos]
+            perguntas += [c["pergunta"] for c in casos]
+            for caso in casos:
+                with self.subTest(caso=caso["nome"]):
+                    self.assertTrue(caso["checks"])
+        self.assertEqual(len(nomes), len(set(nomes)))
+        self.assertEqual(len(perguntas), len(set(perguntas)))
