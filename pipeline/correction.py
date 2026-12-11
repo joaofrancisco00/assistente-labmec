@@ -13,6 +13,7 @@ from .config import (
     CUTOFF_ENUM_AUTOMATICO,
     INCLUDES_LIXO_CONHECIDOS,
 )
+from .integracoes import header_parceiro
 from .compilation import _BLOCO_CODIGO_RE
 from .validation import (
     _motivo_indisponivel,
@@ -77,6 +78,8 @@ def _corrigir_namespaces_automaticamente(codigo: str, namespace_index: dict) -> 
 
     def _corrigir_bloco(m):
         bloco = m.group(0)
+        if m.group(1) is None:   # ```cmake/```bash/...: não é C++
+            return bloco
         for classe, ns in faltando.items():
             bloco = re.sub(r'(?<![\w:])' + re.escape(classe) + r'\b',
                            f'{ns}::{classe}', bloco)
@@ -175,6 +178,8 @@ def _corrigir_includes_automaticamente(
                 continue
             caminho_inc = m.group(2)
             nome = Path(caminho_inc).name
+            if header_parceiro(caminho_inc):
+                continue
             if nome in headers_whitelist or nome.lower() not in por_lower:
                 continue
             if nome.lower() in INCLUDES_LIXO_CONHECIDOS:
@@ -196,6 +201,8 @@ def _corrigir_includes_automaticamente(
                 continue
             caminho_inc = m.group(2)
             nome = Path(caminho_inc).name
+            if header_parceiro(caminho_inc):
+                continue
             if headers_whitelist and nome in headers_whitelist:
                 continue
             stem = Path(nome).stem
@@ -438,7 +445,8 @@ def _corrigir_padroes_conhecidos(codigo: str) -> tuple:
         return bloco
 
     if _BLOCO_CODIGO_RE.search(codigo):
-        corrigido = _BLOCO_CODIGO_RE.sub(lambda m: _corrigir_trecho(m.group(0)), codigo)
+        corrigido = _BLOCO_CODIGO_RE.sub(
+            lambda m: m.group(0) if m.group(1) is None else _corrigir_trecho(m.group(0)), codigo)
     else:
         corrigido = _corrigir_trecho(codigo)
     return corrigido, correcoes
