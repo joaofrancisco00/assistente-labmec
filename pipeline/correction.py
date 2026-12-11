@@ -158,6 +158,28 @@ def _corrigir_metodos_automaticamente(
                 correcoes.append(f"{classe}::{errado} → {classe}::{certo}")
     return codigo, correcoes
 
+_CERCA_RE = re.compile(r'\s*```\s*([\w+#-]*)\s*$')
+_LINGUAGENS_CPP = {"", "cpp", "c++", "cxx", "cc", "c", "h", "hpp"}
+
+
+def _primeiro_bloco_cpp(linhas: list):
+    """Índice da cerca que ABRE o primeiro bloco C++ (ou sem linguagem).
+
+    As cercas alternam abre/fecha: um ``` sozinho que fecha um bloco
+    ```python não pode ser tomado como abertura, senão o #include entra
+    fora do código, no meio da prosa.
+    """
+    aberto = False
+    for i, linha in enumerate(linhas):
+        m = _CERCA_RE.match(linha)
+        if not m:
+            continue
+        if not aberto and m.group(1).lower() in _LINGUAGENS_CPP:
+            return i
+        aberto = not aberto
+    return None
+
+
 def _corrigir_includes_automaticamente(
     codigo: str,
     class_header_index: dict,
@@ -279,10 +301,8 @@ def _corrigir_includes_automaticamente(
             linhas = linhas[:ultimo_include_idx + 1] + novas + linhas[ultimo_include_idx + 1:]
             correcoes += [f'{c}: + #include "{forma_certa}"' for c, forma_certa in faltando.items()]
         else:
-            abre_bloco = next((i for i, l in enumerate(linhas)
-                               if re.match(r'\s*```(?:cpp|c\+\+|cxx|cc|c)?[ \t]*$', l,
-                                           re.IGNORECASE)), None)
-            
+            abre_bloco = _primeiro_bloco_cpp(linhas)
+
             if abre_bloco is not None:
                 corte = abre_bloco + 1
                 linhas = linhas[:corte] + novas + linhas[corte:]

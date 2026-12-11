@@ -34,6 +34,22 @@ _LINHA_INALTERADO_RE = re.compile(
 _CONTEXTO_RE = re.compile(
     r"[ \t]*\b(?:from|in)\s+(?:the\s+)?(?:provided\s+|given\s+)?context\b",
     re.IGNORECASE)
+# Citação das fontes internas: o usuário não vê a receita, o "API card" nem
+# a seção "Common mistakes" que entraram no prompt. A linha que só cita a
+# fonte sai; o prefixo "According to the documentation," sai e o resto fica.
+_FONTE = (r"(?:(?:verified\s+|complete\s+|[\w-]+\s+)?recipe|API\s+card|documentation"
+          r"|[\x22\u201c]?Common\s+mistakes[\x22\u201d]?\s+section|wiki|(?:NeoPZ\s+)?[\w-]+\s+note)")
+_LINHA_CITA_FONTE_RE = re.compile(
+    r"^[ \t]*This\s+is\s+(?:also\s+)?(?:documented|stated|described|explained|confirmed|shown|noted)"
+    r"\b[^\n]*\b" + _FONTE + r"\b[^\n]*\n?",
+    re.IGNORECASE | re.MULTILINE)
+_PREFIXO_FONTE_RE = re.compile(
+    r"\b(?:According\s+to|Per|As\s+(?:stated|shown|described)\s+in)\s+the\s+" + _FONTE + r",\s+(\S)",
+    re.IGNORECASE)
+_RAZAO_DOCUMENTADA_RE = re.compile(
+    r"\bThe\s+reason\s+is\s+(?:documented|explained|described)\s+in\s+the\s+" + _FONTE + r"\s*:",
+    re.IGNORECASE)
+_KEY_FIX_RE = re.compile(r"\*\*Key\s+fix:?\*\*:?", re.IGNORECASE)
 _TODO_LINHA_RE = re.compile(r"^[ \t]*//[ \t]*TODO:?\s*check\s+name\b[^\n]*\n", re.IGNORECASE | re.MULTILINE)
 _TODO_FIM_RE = re.compile(r"[ \t]*//[ \t]*TODO:?\s*check\s+name\b[^\n]*", re.IGNORECASE)
 
@@ -44,6 +60,10 @@ def _limpar_prosa(texto: str, inicio: bool) -> str:
         texto = _ITEM_TROCA_RE.sub("", texto)
     texto = _LINHA_INALTERADO_RE.sub("", texto)
     texto = _CONTEXTO_RE.sub("", texto)
+    texto = _LINHA_CITA_FONTE_RE.sub("", texto)
+    texto = _PREFIXO_FONTE_RE.sub(lambda m: m.group(1).upper(), texto)
+    texto = _RAZAO_DOCUMENTADA_RE.sub("The reason:", texto)
+    texto = _KEY_FIX_RE.sub("**Important:**", texto)
     if inicio:
         # só os parágrafos do começo (antes do primeiro código) narram o retry
         paragrafos = re.split(r"(\n\s*\n)", texto)

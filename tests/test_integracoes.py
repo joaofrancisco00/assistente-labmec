@@ -110,6 +110,19 @@ class TestValidacao(unittest.TestCase):
         self.assertIn('#include "pzgmesh.h"', novo)
         self.assertEqual(len(correcoes), 1)
 
+    def test_include_faltando_nao_entra_depois_de_bloco_python(self):
+        # o ``` que FECHA um bloco python era tomado como abertura de bloco
+        # C++ e o #include caía no meio da prosa (resposta pyvista_vtk)
+        idx = {"TPZVTKGenerator": "Post/TPZVTKGenerator.h"}
+        wl = {"TPZVTKGenerator.h"}
+        py = ('```python\n# written by TPZVTKGenerator\nmesh = pv.read("a.vtk")\n```\n'
+              "Notes on TPZVTKGenerator.\n")
+        novo, correcoes = _corrigir_includes_automaticamente(py, idx, {}, wl)
+        self.assertEqual((novo, correcoes), (py, []))
+        cpp = py + '\n```cpp\nTPZVTKGenerator vtk(cmesh, f, "a", 1);\n```\n'
+        novo, _ = _corrigir_includes_automaticamente(cpp, idx, {}, wl)
+        self.assertIn('```cpp\n#include "TPZVTKGenerator.h"\nTPZVTKGenerator', novo)
+
 
 class TestRecursosNeoPZ(unittest.TestCase):
     def test_linkagem_transitiva_de_libpz_estatico(self):

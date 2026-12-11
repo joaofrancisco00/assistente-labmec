@@ -31,7 +31,7 @@ classes and checks the exported macros.
 | `USING_METIS=ON` | `PZ_USING_METIS` | `TPZLinearAnalysis an(cmesh, RenumType::EMetis)` |
 | `USING_LAPACK=ON` | `PZ_USING_LAPACK` | `TPZLapackEigenSolver<STATE>`, `TPZKrylovEigenSolver`, `TPZEigenAnalysis`, BLAS in `TPZFMatrix::MultAdd` |
 | `USING_MKL=ON` | `PZ_USING_MKL` | `TPZSSpStructMatrix` / `TPZSpStructMatrix` with Pardiso (`TPZSYsmpMatrixPardiso`) |
-| `USING_EIGEN=ON` | `PZ_USING_EIGEN` | `TPZEigenSparseMatrix` (`Matrix/TPZEigenSparseMatrix.h`, Eigen `SparseMatrix` + Cholesky/LDLt/LU); without MKL it is the matrix behind the **symmetric** `TPZSSpStructMatrix` only (it derives from `TPZSYsmpMatrix`); upstream develop does not compile `TPZSpStructMatrix` with Eigen and no MKL, see `patches/neopz-develop-eigen-spstruct.patch` |
+| `USING_EIGEN=ON` | `PZ_USING_EIGEN` | `TPZEigenSparseMatrix` (`Matrix/TPZEigenSparseMatrix.h`, Eigen `SparseMatrix` + Cholesky/LDLt/LU); without MKL it is the matrix behind the **symmetric** `TPZSSpStructMatrix` only (it derives from `TPZSYsmpMatrix`); upstream develop does not compile `TPZSpStructMatrix` with Eigen and no MKL, see `patches/neopz-develop-eigen-spstruct.patch`. It does NOT enable `TPZEigenAnalysis`/`TPZKrylovEigenSolver`: those solve eigen*value* problems and need LAPACK, not Eigen3 |
 | `USING_MUMPS=ON` | `PZ_USING_MUMPS` | `TPZSSpStructMatrixMumps` / `TPZSpStructMatrixMumps` |
 | `USING_UMFPACK=ON` | `USING_UMFPACK` | SuiteSparse UMFPACK linked in (`find_package(suitesparse CONFIG)`) |
 | `USING_TBB=ON` | — | TBB flow-graph assembly (`TPZStructMatrixTBBFlow`, `TPZStructMatrixOMPorTBB`) |

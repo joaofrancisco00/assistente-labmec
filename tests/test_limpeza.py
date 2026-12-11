@@ -58,6 +58,25 @@ class TestLimpeza(unittest.TestCase):
         r = "The flagged issue is X.\n\n```cpp\n// The flagged issue is in the comment\nint a;\n```"
         self.assertIn("// The flagged issue is in the comment", L(r))
 
+    def test_citacao_de_fonte_interna_sai(self):
+        r = ("No. The default is `+1`.\n\n"
+             "This is documented in the `TPZMatPoisson` API card and confirmed by the convergence recipe.\n"
+             "This is stated explicitly in the documentation: *never ECholesky*.\n\n"
+             "According to the documentation, `gRefDBase` must be initialized first.\n\n"
+             "The reason is documented in the \"Common mistakes\" section:\n\n"
+             "**Key fix:** call `gmsh::initialize()` first.\n\n" + COD)
+        out = L(r)
+        for vazado in ("API card", "documentation", "Common mistakes", "Key fix"):
+            self.assertNotIn(vazado, out)
+        self.assertIn("`gRefDBase` must be initialized first.", out)
+        self.assertIn("The reason:", out)
+        self.assertIn("**Important:** call", out)
+        self.assertIn(COD, out)
+
+    def test_frase_comum_com_documentation_fica(self):
+        r = "This is the documentation of your own code; keep it.\n"
+        self.assertEqual(L(r), r)
+
 
 if __name__ == "__main__":
     unittest.main()
