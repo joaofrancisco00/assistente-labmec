@@ -19,6 +19,28 @@ from .config import (
 from .cpp_parser import find_tpz_classes_in_code
 
 _reranker_cache = None
+RERANK_BATCH = 8
+
+
+class _RerankerOrdenado:
+    """Cross-encoder que pontua os pares em lotes pequenos ordenados por
+    tamanho do documento: menos padding, scores idênticos, devolvidos na
+    ordem original. Medido em dez/2026 (49 perguntas): contexto escolhido
+    idêntico, ~8% mais rápido. Truncar em 256 tokens ou quantizar em int8
+    seria ~2x mais rápido, mas muda 30-70% dos documentos escolhidos — não
+    adotado sem medir a qualidade das respostas."""
+
+    def __init__(self, modelo):
+        self.modelo = modelo
+
+    def predict(self, pairs):
+        ordem = sorted(range(len(pairs)), key=lambda i: len(pairs[i][1]))
+        ordenados = self.modelo.predict([pairs[i] for i in ordem], batch_size=RERANK_BATCH)
+        scores = [0.0] * len(pairs)
+        for j, i in enumerate(ordem):
+            scores[i] = float(ordenados[j])
+        return scores
+
 
 def _get_reranker():
     global _reranker_cache
@@ -29,7 +51,7 @@ def _get_reranker():
         print(f"  [Reranker] Carregando modelo Cross-Encoder ({RERANKER_MODEL})...")
         import logging
         logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
-        _reranker_cache = CrossEncoder(RERANKER_MODEL, max_length=512)
+        _reranker_cache = _RerankerOrdenado(CrossEncoder(RERANKER_MODEL, max_length=512))
     return _reranker_cache
 
 def _rerank_docs(pergunta: str, docs: list, top_k: int,

@@ -49,11 +49,22 @@ _PREFIXO_FONTE_RE = re.compile(
 _RAZAO_DOCUMENTADA_RE = re.compile(
     r"\bThe\s+reason\s+is\s+(?:documented|explained|described)\s+in\s+the\s+" + _FONTE + r"\s*:",
     re.IGNORECASE)
+# Referência a uma fonte interna no meio da frase (rodada 6): "(see the
+# complete recipe above for their setup)", ", following the verified
+# multiphysics recipe", "following the patterns from the documentation",
+# "the standard Poisson recipe". O resto da frase fica.
+_FONTE_CURTA = r"(?:recipe|documentation|API\s+card|wiki)"
+_PARENTESE_FONTE_RE = re.compile(
+    r"[ \t]*\((?:see|as\s+in|from|cf\.)\s[^()\n]*?\b" + _FONTE_CURTA + r"\b[^()\n]*\)", re.IGNORECASE)
+_SEGUINDO_FONTE_RE = re.compile(
+    r",?[ \t]+(?:following|based\s+on|taken\s+from)\s+(?:the\s+)?(?:patterns?\s+(?:from|of|in)\s+the\s+)?"
+    r"(?:[\w-]+\s+){0,3}?" + _FONTE_CURTA + r"\b", re.IGNORECASE)
+_RECEITA_PADRAO_RE = re.compile(r"\b(standard|usual|same)\s+((?:[\w-]+\s+)?)recipe\b", re.IGNORECASE)
 _KEY_FIX_RE = re.compile(r"\*\*Key\s+fix:?\*\*:?", re.IGNORECASE)
 # Frase que descreve o que o contexto do prompt tem ou não tem ("the provided
 # class declarations do not include...", "not visible in the headers"): o
 # usuário não vê o contexto, então a frase inteira sai (rodada 5).
-_SOBRE_CONTEXTO = (r"(?:provided|visible|given|exposed|retrieved)\s+(?:class\s+)?"
+_SOBRE_CONTEXTO = (r"(?:provided|visible|given|exposed|retrieved)\s+(?:class\s+|`?[\w:]+`?\s+)?"
                    r"(?:declarations?|headers?|API|documents?)"
                    r"|not\s+(?:visible|present|shown|declared|included|available)\s+in\s+the\s+"
                    r"(?:\w+\s+)?(?:headers?|declarations?|context|API)")
@@ -80,6 +91,9 @@ def _limpar_prosa(texto: str, inicio: bool) -> str:
     texto = _PREFIXO_FONTE_RE.sub(lambda m: m.group(1).upper(), texto)
     texto = _RAZAO_DOCUMENTADA_RE.sub("The reason:", texto)
     texto = _KEY_FIX_RE.sub("**Important:**", texto)
+    texto = _PARENTESE_FONTE_RE.sub("", texto)
+    texto = _SEGUINDO_FONTE_RE.sub("", texto)
+    texto = _RECEITA_PADRAO_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}setup", texto)
     texto = re.sub(r"[ \t]+$", "", texto, flags=re.MULTILINE)
     if inicio:
         # só os parágrafos do começo (antes do primeiro código) narram o retry

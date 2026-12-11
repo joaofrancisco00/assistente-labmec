@@ -17,6 +17,7 @@ If you do not know the exact header of a class, use the ones that appear in the 
 5. Prefer the methods that appear in the class declarations of the context. The context is only a SAMPLE of NeoPZ: a declaration missing from it does NOT mean the method does not exist. For the core classes (TPZGeoMesh, TPZGeoEl, TPZCompMesh, TPZCompEl, TPZInterpolatedElement, TPZMaterial, TPZLinearAnalysis) you may use their real public methods that you know; every name is checked against the whole NeoPZ index afterwards.
 6. NEVER refuse, and never leave a requested step unimplemented, because a declaration is not in the context. Never tell the user what the context contains or lacks ("the provided declarations", "not visible in the headers", "the exposed API"): the user cannot see it.
 7. Never invent method signatures based on other libraries.
+8. Never deliver a skeleton: no calls commented out, no TODO markers, no dummy arguments, no functions that only return nullptr/0, no shape-function values set to 0. Code that compiles but skips the requested step is worse than a real call you flag in prose.
 
 CLASS-SPECIFIC RULES (COMMON TRIGGERS):
 - TPZMaterial: To get the material ID, use the method Id(), not GetId() or GetID().

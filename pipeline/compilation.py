@@ -222,7 +222,7 @@ def _compilar_codigo(resposta: str, timeout: int = TIMEOUT_COMPILACAO) -> dict:
     flags_include = [*flags_include, *parceiras["cflags"]]
 
     def _rodar(tu: str):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             fonte = Path(tmp) / "gerado.cpp"
             fonte.write_text(tu, encoding="utf-8")
             cmd = [compilador, "-fsyntax-only", "-std=gnu++17", "-w", *definicoes,

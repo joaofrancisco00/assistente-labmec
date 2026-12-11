@@ -154,6 +154,7 @@ from .cpp_parser import (
 from .health_check import run_health_check
 from .context import PipelineContext
 from .limpeza import limpar_vazamentos
+from .esqueleto import detectar_esqueleto, mensagem_retry as _mensagem_esqueleto
 
 
 _MODELOS_LOCAIS = ("ChatOllama", "OllamaLLM", "Ollama")
@@ -379,6 +380,9 @@ def _verificar_resposta(
             f"{nome} is a real NeoPZ class: do not redeclare it in your code; "
             f"#include its header and use it as is."
             for nome in classes_redeclaradas]
+        esqueleto = detectar_esqueleto(resposta)
+        if esqueleto:
+            erros_semanticos.append(_mensagem_esqueleto(esqueleto))
         enums_invalidos = _validar_enums(resposta, enum_values_index)
         namespaces_faltando = _validar_namespaces(resposta, class_namespace_index)
     else:
@@ -387,6 +391,7 @@ def _verificar_resposta(
         metodos_suspeitos = []
         erros_aridade = []
         erros_semanticos = []
+        esqueleto = []
         enums_invalidos = {}
         namespaces_faltando = {}
 
@@ -464,6 +469,7 @@ def _verificar_resposta(
         "alucinacoes":           classes_alucinadas or [],
         "erros_aridade":         erros_aridade or [],
         "erros_semanticos":      erros_semanticos or [],
+        "esqueleto":             esqueleto,
         "includes":              includes_errados or {},
         "includes_por_classe":   includes_por_classe or {},
         "metodos_suspeitos":     metodos_suspeitos or [],
@@ -512,6 +518,7 @@ def _descrever_problemas(v: dict) -> list:
 def _resultado_de(v: dict, valido: bool, fontes, tentativas: int,
                   llm=None, diagnosticos: list = None) -> dict:
     return {
+        "esqueleto": v.get("esqueleto", []),
         **{k: v[k] for k in ("alucinacoes", "erros_aridade", "erros_semanticos",
                              "includes", "includes_por_classe", "metodos_suspeitos",
                              "enums_invalidos", "namespaces_faltando", "compilacao", "execucao", "cmake", "classes_legado", "classes_indisponiveis",
@@ -549,6 +556,10 @@ def _anotar_falha_final(resultado: dict) -> dict:
         motivo = "did not compile in the automatic check"
     elif execucao in _FALHAS_EXECUCAO_AVISO:
         motivo = _FALHAS_EXECUCAO_AVISO[execucao]
+    elif resultado.get("esqueleto"):
+        # Rodada 6: compila e roda, mas um passo ficou como placeholder
+        # (chamada comentada, TODO, função que só devolve nullptr).
+        motivo = "is incomplete: some steps are placeholders (" + "; ".join(resultado["esqueleto"][:2]) + ")"
     else:
         return resultado
     aviso = (f"\n\n> ⚠️ **Warning:** this code {motivo}, and the automatic fixes did not "

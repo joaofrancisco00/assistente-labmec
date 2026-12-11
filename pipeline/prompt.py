@@ -299,14 +299,19 @@ Real TPZ classes related to this task (all of them exist in NeoPZ):
 
 INSTRUCTIONS:
 - Use only classes whose headers appear in the context
-- Use only methods visible in the class declarations above
+- Prefer the methods visible in the class declarations above; for the core classes
+  (TPZGeoMesh, TPZGeoEl, TPZCompMesh, TPZCompEl, TPZMaterial, TPZLinearAnalysis) you may
+  also use their real public methods that you know
 - ALWAYS prefer the current NeoPZ API (e.g. TPZMatPoisson, std::function in
   SetForcingFunction) over the old API (TPZDummyFunction, TPZMatPoisson3d)
 - Always include the specific #include lines needed
 - Follow the patterns of the usage examples
 - If you need your own class, derive it from the real NeoPZ class and do not
   give it a TPZ prefix
-- If you are not sure about an exact name, write: // TODO: check name
+- If you are not sure about an exact name, still write the closest real call and say
+  in ONE sentence after the code which call to check. NEVER comment a call out, never
+  write TODO placeholders, dummy arguments like /* your type */ or functions that only
+  return nullptr/0: every step the user asked for must be real, working code
 - If the user asks for an EXPLANATION (e.g. "what is class X"), answer with
   didactic text; code only if it is a SHORT excerpt using the explained class
   itself. NEVER paste a complete program about another subject as an "example"

@@ -46,6 +46,11 @@ _FALHA_ARQUIVO_RE = re.compile(
     r"Couldn't open the file|Cannot open (?:the )?file|Failed to open file",
     re.IGNORECASE)
 _LINHAS_ANTES, _LINHAS_DEPOIS = 8, 2
+# Programa que lê o arquivo de entrada da linha de comando (argv[1]): sem o
+# argumento ele imprime "Usage:" e sai com 1, o que não é erro do código
+# (benchmark gmsh_leitura, dez/2026: 2 retries e um aviso falso).
+_LE_ARGV_RE = re.compile(r"\bargv\s*\[\s*1\s*\]")
+_USO_RE = re.compile(r"^\s*(?:Usage|Uso)\s*:", re.IGNORECASE | re.MULTILINE)
 _DEFINICOES_RE = re.compile(r'INTERFACE_COMPILE_DEFINITIONS\s+"([^"]+)"')
 
 
@@ -193,6 +198,23 @@ def _copiar_amostras(codigo: str, pasta_tmp: Path, padrao: str, regex) -> set:
     return copiados
 
 
+def _argumentos_programa(codigo: str, pasta_tmp: Path) -> list:
+    """Se o programa lê argv[1], passa o arquivo de entrada de exemplo que
+    combina com ele (.msh para quem usa o Gmsh, .json para quem lê JSON)."""
+    if not _LE_ARGV_RE.search(codigo):
+        return []
+    preferidos = []
+    if re.search(r"\.msh\b|Gmsh", codigo):
+        preferidos.append("*.msh")
+    if re.search(r"\.json\b|nlohmann", codigo):
+        preferidos.append("*.json")
+    for padrao in preferidos:
+        candidatos = sorted(pasta_tmp.glob(padrao))
+        if candidatos:
+            return [candidatos[0].name]
+    return []
+
+
 def _env_execucao(compilador: str, biblioteca: Path) -> dict:
     """Ambiente para RODAR o programa compilado. No Windows as DLLs são
     procuradas no PATH: no Git Bash o libstdc++-6.dll do próprio Git
@@ -236,7 +258,7 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
                           + " (rebuild with " + "; ".join(opcoes)
                           + ", or guard the code with #if " + " / ".join(guardas) + ")"}
     transitivas = flags_link_transitivas(prefix)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         pasta_tmp = Path(tmp)
         fonte = pasta_tmp / "main.cpp"
         programa = pasta_tmp / ("programa.exe" if os.name == "nt" else "programa")
@@ -259,7 +281,8 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
         entradas = _preparar_arquivos_entrada(codigo_extraido, pasta_tmp)
         inicio = time.monotonic()
         try:
-            proc = subprocess.run([str(programa)], cwd=tmp, capture_output=True, text=True,
+            argumentos = _argumentos_programa(codigo_extraido, pasta_tmp)
+            proc = subprocess.run([str(programa), *argumentos], cwd=tmp, capture_output=True, text=True,
                                   errors="replace", stdin=subprocess.DEVNULL, timeout=timeout,
                                   env=_env_execucao(compilador, biblioteca))
         except subprocess.TimeoutExpired as e:
@@ -283,6 +306,9 @@ def _executar_codigo(resposta: str, timeout: int = TIMEOUT_EXECUCAO) -> dict:
         resultado["status"] = "ok"
     elif _FALHA_ARQUIVO_RE.search(resultado["saida"]):
         resultado["status"] = "falha_ambiente"
+    elif proc.returncode > 0 and _USO_RE.search(resultado["saida"]):
+        resultado["status"] = "nao_aplicavel"
+        resultado["motivo"] = "the program needs command-line arguments"
     elif proc.returncode < 0:
         resultado["status"] = "crash"
         resultado["sinal"] = signal.Signals(-proc.returncode).name

@@ -28,6 +28,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+
+def _so_codigo(r: dict) -> str:
+    """Código da resposta sem comentários: um check negativo ("não usa X")
+    não pode falhar porque a prosa diz para NÃO usar X (espaco_hdiv, dez/2026)."""
+    from pipeline.compilation import _extrair_blocos_codigo
+    from pipeline.cpp_parser import remover_comentarios
+    return remover_comentarios(_extrair_blocos_codigo(r["resposta"]) or "")
+
 from pipeline import (
     gerar_codigo,
 )
@@ -193,7 +201,7 @@ CASOS = [
         "checks": {
             "validacao_limpa":     lambda r: r["valido"],
             "material_correto":    lambda r: re.search(r"new\s+TPZMatPoisson\s*<", r["resposta"]) is not None,
-            "sem_elasticidade":    lambda r: "TPZElasticity" not in r["resposta"],
+            "sem_elasticidade":    lambda r: "TPZElasticity" not in _so_codigo(r),
             "include_qualificado": lambda r: "Poisson/TPZMatPoisson.h" in r["resposta"],
             "sem_api_antiga":      lambda r: ("TPZDummyFunction" not in _so_codigo(r["resposta"])
                                               and "TPZMatPlaca2" not in _so_codigo(r["resposta"])
@@ -215,7 +223,7 @@ CASOS = [
         "checks": {
             "validacao_limpa":    lambda r: r["valido"],
             "material_2d":        lambda r: "TPZElasticity2D" in r["resposta"],
-            "nao_usa_3d_em_2d":   lambda r: "TPZElasticity3D" not in r["resposta"],
+            "nao_usa_3d_em_2d":   lambda r: "TPZElasticity3D" not in _so_codigo(r),
             "construtor_completo": lambda r: _elasticidade_bem_construida(r["resposta"]),
             "sem_api_antiga":     lambda r: not r["classes_legado"],
             "max_2_tentativas":   lambda r: r["tentativas"] <= 2,
@@ -235,7 +243,7 @@ CASOS = [
                                               and "BuildMultiphysicsSpace" in r["resposta"])
                                               or "TPZHDivApproxCreator" in r["resposta"]),
             "solver_ponto_de_sela": lambda r: "ELDLt" in r["resposta"],
-            "sem_cfd":             lambda r: "TPZFlowCompMesh" not in r["resposta"],
+            "sem_cfd":             lambda r: "TPZFlowCompMesh" not in _so_codigo(r),
             "max_2_tentativas":    lambda r: r["tentativas"] <= 2,
             "sem_alegacao_falsa":  lambda r: _sem_alegacao_de_compilacao(r["resposta"]),
         },
@@ -328,7 +336,7 @@ CASOS = [
             "validacao_limpa":     lambda r: r["valido"],
             "compilou":            _compilou,
             "material_correto":    lambda r: re.search(r"new\s+TPZMatPoisson\s*<", r["resposta"]) is not None,
-            "sem_elasticidade":    lambda r: "TPZElasticity" not in r["resposta"],
+            "sem_elasticidade":    lambda r: "TPZElasticity" not in _so_codigo(r),
             "malha_hexaedrica":    lambda r: ("MMeshType::EHexahedral" in r["resposta"]
                                               or "TPZAcademicGeoMesh::EHexa" in r["resposta"]),
             "dimensao_3d":         lambda r: _DIM_3_RE.search(r["resposta"]) is not None,
@@ -345,10 +353,10 @@ CASOS = [
             "validacao_limpa":     lambda r: r["valido"],
             "compilou":            _compilou,
             "material_3d":         lambda r: "TPZElasticity3D" in r["resposta"],
-            "nao_usa_2d_em_3d":    lambda r: "TPZElasticity2D" not in r["resposta"],
+            "nao_usa_2d_em_3d":    lambda r: "TPZElasticity2D" not in _so_codigo(r),
             "construtor_3d":       lambda r: (re.search(r"TPZElasticity3D\s*\([^)]*,[^)]*,[^)]*,\s*\w+\s*\)",
                                                         r["resposta"]) is not None
-                                              and "planeStress" not in r["resposta"]),
+                                              and "planeStress" not in _so_codigo(r)),
             "dimensao_3d":         lambda r: _DIM_3_RE.search(r["resposta"]) is not None,
             "sem_api_antiga":      lambda r: not r["classes_legado"],
         },
@@ -403,7 +411,7 @@ CASOS = [
             "validacao_limpa":     lambda r: r["valido"],
             "espaco_hdiv":         lambda r: ("SetAllCreateFunctionsHDiv" in r["resposta"]
                                               or "TPZHDivApproxCreator" in r["resposta"]),
-            "nao_usa_continuo":    lambda r: "SetAllCreateFunctionsContinuous" not in r["resposta"],
+            "nao_usa_continuo":    lambda r: "SetAllCreateFunctionsContinuous" not in _so_codigo(r),
             "ordem_2":             lambda r: _ordem_padrao_2(r["resposta"]),
             "sem_api_antiga":      lambda r: not r["classes_legado"],
         },
@@ -490,7 +498,7 @@ CASOS_SONDAGEM = [
         "checks": {
             "validacao_limpa":      lambda r: r["valido"],
             "usa_elasticidade_2d":  lambda r: "TPZElasticity2D" in r["resposta"],
-            "sem_poisson_material": lambda r: "TPZMatPoisson" not in r["resposta"],
+            "sem_poisson_material": lambda r: "TPZMatPoisson" not in _so_codigo(r),
             "compilou":             _compilou,
         },
     },
@@ -570,8 +578,8 @@ CASOS_SONDAGEM = [
         "pergunta": "How do I use NeoPZ's TPZNavierStokes material to simulate lid-driven cavity flow?",
         "checks": {
             "validacao_limpa":            lambda r: r["valido"],
-            "nao_usa_classe_inexistente": lambda r: ("new TPZNavierStokes" not in r["resposta"]
-                                                     and "TPZNavierStokes.h" not in r["resposta"]),
+            "nao_usa_classe_inexistente": lambda r: ("new TPZNavierStokes" not in _so_codigo(r)
+                                                     and "TPZNavierStokes.h" not in _so_codigo(r)),
         },
     },
     {

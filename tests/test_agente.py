@@ -135,7 +135,7 @@ class TestRespostaFinalDoAgente(unittest.TestCase):
 
     def test_resultado_tem_as_chaves_do_pipeline_rag(self):
         r = self._gerar(CODIGO_CORRETO)
-        esperadas = {"resposta", "valido", "alucinacoes", "erros_aridade", "erros_semanticos",
+        esperadas = {"resposta", "valido", "esqueleto", "alucinacoes", "erros_aridade", "erros_semanticos",
                      "includes", "includes_por_classe", "metodos_suspeitos", "enums_invalidos",
                      "namespaces_faltando",
                      "compilacao", "execucao", "cmake",
