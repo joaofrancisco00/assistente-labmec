@@ -7,6 +7,7 @@ Uso:
     uv run evals/eval_integracoes.py --agente           # modo agente
     uv run evals/eval_integracoes.py --executar         # também linka e roda os programas
     uv run evals/eval_integracoes.py --casos gmsh_api,json_problem_data
+    uv run evals/eval_integracoes.py --tipo teoria         # só perguntas teóricas (ou --tipo codigo)
     uv run evals/eval_integracoes.py --receitas --executar
         # SEM LLM: passa as receitas de referência (reference_solutions/task_16..23)
         # pelas mesmas verificações — confere o ambiente (SDKs parceiros, NeoPZ com
@@ -165,6 +166,7 @@ CASOS = [
     },
     {
         "nome": "pyvista_vtk",
+        "tipo": "teoria",
         "receita": "task_19_eigen_interop/eigen-interop-complete-recipe.md",
         "programa": False,
         "pergunta": ("How do I read the .vtk file written by NeoPZ's TPZVTKGenerator in Python "
@@ -285,7 +287,217 @@ CASOS = [
         },
     },
     {
+        "nome": "t_eigen_no_neopz",
+        "tipo": "teoria",
+        "receita": "../wiki_neopz/wiki/code/external-libraries.md",
+        "programa": False,
+        "pergunta": ('Does NeoPZ itself integrate with the Eigen library? Which CMake option enables it and which NeoPZ classes use Eigen?'),
+        "checks": {
+            "using_eigen": _prosa_tem(r"USING_EIGEN"),
+            "classe_ponte": _prosa_tem(r"TPZEigenSparseMatrix"),
+            "struct_matrix": _prosa_tem(r"TPZSSpStructMatrix"),
+        },
+    },
+    {
+        "nome": "t_eigen_nao_simetrica",
+        "tipo": "teoria",
+        "receita": "task_18_metis_lapack_eigen/metis-lapack-eigen-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('NeoPZ was built with USING_EIGEN=ON and no MKL. Can I use TPZSpStructMatrix (non-symmetric sparse) with Eigen? Why?'),
+        "checks": {
+            "simetrica": _prosa_tem(r"symmetric|TPZSYsmpMatrix"),
+            "precisa_mkl": _prosa_tem(r"\bMKL\b"),
+            "alternativa": _prosa_tem(r"TPZSSpStructMatrix|MUMPS|skyline"),
+        },
+    },
+    {
+        "nome": "t_json_comentarios",
+        "tipo": "teoria",
+        "receita": "task_17_json_problem_data/json-problem-data-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('Can nlohmann::json read an input file that contains // and /* */ comments? How?'),
+        "checks": {
+            "ignore_comments": _prosa_tem(r"ignore_comments|true\s*,\s*true"),
+            "parse": _prosa_tem(r"json::parse"),
+        },
+    },
+    {
+        "nome": "t_gmsh_memoria",
+        "tipo": "teoria",
+        "receita": "task_16_gmsh_api/gmsh-api-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('How can I convert a mesh generated with the Gmsh C++ API into a NeoPZ TPZGeoMesh without writing a .msh file?'),
+        "checks": {
+            "builder": _prosa_tem(r"TPZGeoMeshBuilder"),
+            "getnodes": _prosa_tem(r"getNodes"),
+            "conectividade": _prosa_tem(r"BuildConnectivity"),
+        },
+    },
+    {
+        "nome": "t_datavec_hdiv",
+        "tipo": "teoria",
+        "receita": "task_20_multiphysics_material/multiphysics-material-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('In a custom NeoPZ material derived from TPZMatCombinedSpacesT for mixed Darcy, what is datavec and how are the H(div) shape functions obtained from it?'),
+        "checks": {
+            "datavec": _prosa_tem(r"datavec\s*\[\s*0\s*\]"),
+            "vecshape": _prosa_tem(r"fVecShapeIndex"),
+            "direcoes": _prosa_tem(r"fDeformedDirections"),
+        },
+    },
+    {
+        "nome": "t_solver_misto",
+        "tipo": "teoria",
+        "receita": "task_20_multiphysics_material/multiphysics-material-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('Which direct solver should I use for a mixed (flux-pressure) NeoPZ problem and why not Cholesky?'),
+        "checks": {
+            "ldlt": _prosa_tem(r"ELDLt|LDL"),
+            "indefinido": _prosa_tem(r"indefinite|saddle"),
+        },
+    },
+    {
+        "nome": "t_newton_incremento",
+        "tipo": "teoria",
+        "receita": "task_21_time_newton_loop/time-newton-loop-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('In a hand-written Newton loop with TPZLinearAnalysis, what does an.Solution() hold after an.Solve(), and how do I update the mesh solution?'),
+        "checks": {
+            "incremento": _prosa_tem(r"increment|delta|δu"),
+            "loadsolution": _prosa_tem(r"LoadSolution"),
+        },
+    },
+    {
+        "nome": "t_memoria_tempo",
+        "tipo": "teoria",
+        "receita": "task_21_time_newton_loop/time-newton-loop-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('How do I keep the previous time step value at each integration point in a NeoPZ material?'),
+        "checks": {
+            "matwithmem": _prosa_tem(r"TPZMatWithMem"),
+            "create_mem": _prosa_tem(r"SetAllCreateFunctionsContinuousWithMem"),
+            "update": _prosa_tem(r"SetUpdateMem"),
+        },
+    },
+    {
+        "nome": "t_skyline_nsym_newton",
+        "tipo": "teoria",
+        "receita": "../wiki_neopz/wiki/code/utilities.md",
+        "programa": False,
+        "pergunta": ('My Newton loop with TPZSkylineNSymStructMatrix and ELU diverges to nan from the second iteration on, although the first step is fine. What is wrong?'),
+        "checks": {
+            "fatoracao": _prosa_tem(r"decompos|factori[sz]"),
+            "correcao": _prosa_tem(r"SetIsDecomposed|ENoDecompose"),
+        },
+    },
+    {
+        "nome": "t_erros_poisson",
+        "tipo": "teoria",
+        "receita": "task_22_convergence_analytic/convergence-analytic-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('Which error norms does TPZMatPoisson return from PostProcessError and in which order?'),
+        "checks": {
+            "h1": _prosa_tem(r"\bH1\b"),
+            "l2": _prosa_tem(r"\bL2\b"),
+            "semi": _prosa_tem(r"semi"),
+        },
+    },
+    {
+        "nome": "t_sign_convention",
+        "tipo": "teoria",
+        "receita": "task_22_convergence_analytic/convergence-analytic-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('What is fSignConvention in TPZAnalyticSolution / TLaplaceExample1 and when must I change it?'),
+        "checks": {
+            "sinal": _prosa_tem(r"sign"),
+            "forcing": _prosa_tem(r"forc"),
+        },
+    },
+    {
+        "nome": "t_refpattern",
+        "tipo": "teoria",
+        "receita": "task_23_refinement_refpattern/refinement-refpattern-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('Do I need to initialize refinement patterns before calling TPZGeoEl::Divide in NeoPZ?'),
+        "checks": {
+            "grefdbase": _prosa_tem(r"gRefDBase"),
+            "init": _prosa_tem(r"InitializeUniformRefPattern|InitializeAllUniformRefPatterns"),
+        },
+    },
+    {
+        "nome": "t_nos_pendentes",
+        "tipo": "teoria",
+        "receita": "task_23_refinement_refpattern/refinement-refpattern-complete-recipe.md",
+        "programa": False,
+        "pergunta": ('After local refinement, do I have to handle hanging nodes myself in an H1 NeoPZ computational mesh?'),
+        "checks": {
+            "automatico": _prosa_tem(r"automatic"),
+            "restricao": _prosa_tem(r"constraint|RestrainSide"),
+        },
+    },
+    {
+        "nome": "t_logger",
+        "tipo": "teoria",
+        "receita": "../wiki_neopz/wiki/code/utilities.md",
+        "programa": False,
+        "pergunta": ('When is TPZLogger available in NeoPZ and how should I write logging code so it compiles on any build?'),
+        "checks": {
+            "pz_log": _prosa_tem(r"PZ_LOG"),
+            "log4cxx": _prosa_tem(r"LOG4CXX"),
+            "enabled": _prosa_tem(r"isDebugEnabled|isInfoEnabled"),
+        },
+    },
+    {
+        "nome": "t_fnmatrix",
+        "tipo": "teoria",
+        "receita": "../wiki_neopz/wiki/code/utilities.md",
+        "programa": False,
+        "pergunta": ('What is TPZFNMatrix and why do NeoPZ materials use it inside Contribute?'),
+        "checks": {
+            "heap": _prosa_tem(r"heap|stack|buffer|new\b"),
+            "tpzfmatrix": _prosa_tem(r"TPZFMatrix"),
+        },
+    },
+    {
+        "nome": "t_timer",
+        "tipo": "teoria",
+        "receita": "../wiki_neopz/wiki/code/utilities.md",
+        "programa": False,
+        "pergunta": ('How do I measure the time of the assembly and solve steps in a NeoPZ program?'),
+        "checks": {
+            "timer": _prosa_tem(r"TPZSimpleTimer"),
+            "ms": _prosa_tem(r"ReturnTimeDouble|ms\b|millisecond"),
+        },
+    },
+    {
+        "nome": "c_logger_portatil",
+        "tipo": "codigo",
+        "receita": "../wiki_neopz/wiki/code/utilities.md",
+        "programa": False,
+        "pergunta": ("Show how to add debug logging with TPZLogger inside a NeoPZ function so that the "
+                     "code compiles both with and without log4cxx."),
+        "checks": {
+            "guarda":            _tem(r"#\s*ifdef\s+PZ_LOG"),
+            "enabled":           _tem(r"isDebugEnabled\s*\("),
+            "regras_semanticas": _sem_avisos_semanticos,
+        },
+    },
+    {
+        "nome": "c_timer",
+        "tipo": "codigo",
+        "receita": "task_22_convergence_analytic/convergence-analytic-complete-recipe.md",
+        "programa": False,
+        "pergunta": ("Show how to time each refinement level of a NeoPZ convergence study with "
+                     "TPZSimpleTimer and print the time in milliseconds."),
+        "checks": {
+            "timer":             _tem(r"TPZSimpleTimer\s+\w+"),
+            "ms":                _tem(r"ReturnTimeDouble\s*\("),
+            "regras_semanticas": _sem_avisos_semanticos,
+        },
+    },
+    {
         "nome": "sem_wrapper_gmsh",
+        "tipo": "teoria",
         "receita": None,
         "programa": False,
         "pergunta": ("Does NeoPZ have a class such as TPZGmshAPI that wraps the Gmsh C++ API so I "
@@ -306,6 +518,8 @@ def _argumentos():
     parser.add_argument("--casos", help="nomes dos casos separados por vírgula")
     parser.add_argument("--executar", action="store_true",
                         help="também linka e roda os programas completos (EXECUTAR_CODIGO=1)")
+    parser.add_argument("--tipo", choices=("teoria", "codigo"),
+                        help="só perguntas teóricas ou só de código")
     parser.add_argument("--receitas", action="store_true",
                         help="sem LLM: usa as receitas de referência como resposta")
     args = parser.parse_args()
@@ -316,6 +530,8 @@ def _argumentos():
         if desconhecidos:
             parser.error(f"casos desconhecidos: {', '.join(sorted(desconhecidos))}")
         casos = [c for c in CASOS if c["nome"] in pedidos]
+    if args.tipo:
+        casos = [c for c in casos if c.get("tipo", "codigo") == args.tipo]
     if args.receitas:
         casos = [c for c in casos if c["receita"]]
     return args, casos
