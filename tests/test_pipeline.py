@@ -2141,6 +2141,15 @@ class TestOrdemDasClassesNoRetrieval(unittest.TestCase):
         ordem = pipeline.retrieval._classes_por_intencao_ordenadas(q)
         self.assertLess(ordem.index("TPZMixedDarcyFlow"), ordem.index("TPZCompMesh"))
 
+    def test_eigen_biblioteca_nao_puxa_classes_de_autovalor(self):
+        q = ("Does NeoPZ itself integrate with the Eigen library? Which CMake option "
+             "enables it and which NeoPZ classes use Eigen?")
+        classes = pipeline.retrieval._classes_por_intencao(q)
+        self.assertIn("TPZEigenSparseMatrix", classes)
+        self.assertNotIn("TPZEigenAnalysis", classes)
+        q = "Compute the eigenvalues of the Laplacian with TPZLapackEigenSolver."
+        self.assertNotIn("TPZEigenAnalysis", pipeline.retrieval._classes_por_intencao(q))
+
 
 class TestReceitaEmPerguntaTeorica(unittest.TestCase):
     def _rodar(self, score_receita):

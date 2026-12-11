@@ -165,12 +165,21 @@ MAPA_INTENCAO_CLASSE = {
     r"neighbou?r|vizinho|geoelside": ["TPZGeoElSide", "TPZGeoEl"],
     # Integrações com bibliotecas externas (receitas task_16..19)
     r"gmsh\s*(?:c\+\+\s*)?api|<gmsh\.h>|gmsh::model|physical\s+group": ["TPZGmshReader"],
+    # TPZEigenAnalysis fica de fora: no contexto ele puxa o modelo para
+    # an.EigenSolver(), e o problema generalizado com TPZMatPoisson não passa
+    # por ele (rodadas 1-4 do autovalores_lapack)
     r"eigenval|eigenvec|autovalor|autovetor|\blapack\b": [
-        "TPZLapackEigenSolver", "TPZEigenAnalysis", "TPZFStructMatrix",
+        "TPZLapackEigenSolver", "TPZFStructMatrix", "TPZLinearAnalysis",
     ],
     r"\bmetis\b|\bemetis\b|renumber|renumera": ["TPZLinearAnalysis", "TPZAnalysis"],
     r"\bmumps\b|pardiso|\bmkl\b": ["TPZSSpStructMatrix", "TPZSkylineStructMatrix"],
-    r"\beigen\s*3\b|\beigen::|<eigen/|eigen\s+(?:library|matri)": ["TPZFMatrix", "TPZFStructMatrix"],
+    r"\beigen\s*3\b|\beigen::|<eigen/|eigen\s+matri|matrixxd": ["TPZFMatrix", "TPZFStructMatrix"],
+    # Eigen como opção de build do NeoPZ (USING_EIGEN): a classe que usa a
+    # biblioteca é TPZEigenSparseMatrix; sem isto o nome puxava as classes
+    # de autovalor (TPZEigenAnalysis), que não têm relação com o Eigen3
+    r"using_eigen|eigen\s+library|(?:integrat\w*|use|uses|with)\s+(?:the\s+)?eigen\b": [
+        "TPZEigenSparseMatrix", "TPZSSpStructMatrix",
+    ],
     # Padrões dos projetos LabMeC (receitas task_20..23 e code/utilities.md)
     r"tpzmatcombinedspaces|combined[\s-]*spaces?|multiphysic\w*\s+material|material\s+multif[íi]sico|\bdatavec\b": [
         "TPZMatCombinedSpacesT", "TPZMatBase", "TPZMultiphysicsCompMesh", "TPZMixedDarcyFlow",

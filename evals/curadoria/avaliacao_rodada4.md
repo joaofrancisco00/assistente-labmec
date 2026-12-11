@@ -77,3 +77,24 @@ Distribuicao da nota geral na r4: 5.0 (16) · 4.5 (13) · 4.0 (1) · 3.0 (1) ·
   sem `<STATE>`.
 
 Notas e comentarios por resposta em `avaliacao_rodada4.json`.
+
+## O que foi feito depois da rodada 4
+
+- Autovalores: o mapa de intencao nao poe mais `TPZEigenAnalysis` no contexto
+  (ele puxava o modelo para `an.EigenSolver()`), e duas regras semanticas novas
+  exigem `TPZVec<CSTATE>` e o fluxo `SetMatrixA/SetMatrixB` com K e M montadas.
+- Eigen x autovalor: perguntas sobre a biblioteca Eigen ("USING_EIGEN", "Eigen
+  library", "use Eigen") agora trazem `TPZEigenSparseMatrix` e
+  `TPZSSpStructMatrix`, nao as classes de autovalor.
+- Log: `utilities.md` diz que `#include "pzlog.h"` fica fora do `#ifdef PZ_LOG`,
+  e uma regra semantica acusa o include dentro da guarda.
+- Snippet do Eigen esparso: o codigo estava certo; o verificador e que deixava o
+  bloco `#if/#else` so de includes dentro do `main()` gerado. Corrigido em
+  `pipeline/compilation.py` (a regra semantica que acusava o header no `#else`
+  saiu no merge, porque reprovava codigo correto).
+- Receita da classe rara: classe citada pelo nome que aparece em ate 2 receitas
+  puxa a receita (a do LAPACK perdia a vaga para receitas de Poisson); cards
+  novos de `TPZLogger`, `TPZEigenAnalysis` e `TPZLapackEigenSolver`.
+- Fechamento dos programas: o system prompt pede so justificativas certas
+  (ECholesky exige SPD; ELDLt tambem serve para simetrica indefinida).
+- Correcoes desta avaliacao: ver a Errata acima.

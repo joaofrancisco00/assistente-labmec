@@ -296,6 +296,23 @@ class TestRegrasSemanticas(unittest.TestCase):
         self.assertEqual(self._avisos("void f(TPZAnalyticSolution &a);\nint main(){ TLaplaceExample1 exact; }"), "")
         self.assertEqual(self._avisos("void f(const TPZAnalyticSolution *a);\nint main(){}"), "")
 
+    def test_pzlog_dentro_da_guarda(self):
+        ruim = '#ifdef PZ_LOG\n#include "pzlog.h"\nstatic TPZLogger logger("app");\n#endif\nint main(){}'
+        self.assertIn("UNCONDITIONALLY", self._avisos(ruim))
+        bom = '#include "pzlog.h"\n#ifdef PZ_LOG\nstatic TPZLogger logger("app");\n#endif\nint main(){}'
+        self.assertEqual(self._avisos(bom), "")
+
+    def test_lapack_autovalores_complexos_e_matrizes_montadas(self):
+        ruim = ("int main(){ TPZEigenAnalysis an(cmesh); TPZLapackEigenSolver<STATE> e;\n"
+                "an.SetSolver(e); TPZVec<STATE> w; an.EigenSolver().Solve(w); }")
+        av = self._avisos(ruim)
+        self.assertIn("TPZVec<CSTATE>", av)
+        self.assertIn("SetMatrixA", av)
+        bom = ("int main(){ TPZLapackEigenSolver<STATE> e; e.SetAsGeneralised(true);\n"
+               "e.SetMatrixA(new TPZFMatrix<STATE>(K)); e.SetMatrixB(new TPZFMatrix<STATE>(M));\n"
+               "TPZVec<CSTATE> w; e.Solve(w); }")
+        self.assertEqual(self._avisos(bom), "")
+
     def test_receitas_novas_sem_avisos(self):
         for cpp in receitas_novas("*.cpp"):
             with self.subTest(receita=cpp.name):

@@ -74,6 +74,10 @@ int main() {
   `LOGPZ_INFO` macros** (the dummy definitions in `pzlog.h` are commented
   out). Code that declares a logger or calls those macros outside
   `#ifdef PZ_LOG` does not compile on a default NeoPZ build.
+- **`#include "pzlog.h"` always goes OUTSIDE the `#ifdef PZ_LOG`.** The header
+  exists in every build and it is what brings `PZ_LOG` in (through
+  `pz_config.h`); with the include inside the guard the macro is never
+  defined and the logging never turns on.
 - `LOGPZ_WARN`, `LOGPZ_ERROR` and `LOGPZ_FATAL` exist in both builds; without
   log4cxx they print the message to `std::cout`.
 - The log files go to a `LOG` folder next to **the executable**.
