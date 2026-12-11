@@ -28,10 +28,7 @@ Execute UMA VEZ (ou sempre que a wiki for atualizada):
 import re
 from pathlib import Path
 
-try:
-    from langchain_huggingface import HuggingFaceEmbeddings
-except ImportError:
-    from langchain_community.embeddings import HuggingFaceEmbeddings
+from pipeline.config import HuggingFaceEmbeddings
 
 try:
     from langchain_chroma import Chroma
@@ -54,6 +51,7 @@ TIPO_MAP = {
     "code":     "doc_codigo",
     "concepts": "doc_conceito",
     "flows":    "doc_fluxo",
+    "classes":  "doc_card",
 }
 
 
@@ -61,7 +59,7 @@ def _prioridade(path: Path) -> str:
     """Define a prioridade do documento para o RAG de código."""
     if "flows" in path.parts:
         return "alta"  # Receitas com código compilável = Ouro
-    if path.name == "catalogo-materiais-api-atual.md":
+    if path.name == "material-catalog-current-api.md":
         return "alta"  # Mapa de seleção de classes = Crítico
     return "media"  # Conceitos teóricos e descrições = Apoio
 
@@ -102,6 +100,7 @@ def _carregar_documentos() -> list:
                 metadata={
                     "source":         str(path),
                     "tipo":           _tipo(path),
+                    "prioridade":     _prioridade(path),
                     "titulo":         path.stem.replace("-", " ").replace("_", " "),
                     "classes_usadas": _classes(texto),
                 }
@@ -112,7 +111,7 @@ def _carregar_documentos() -> list:
     # ── Deliverables (ignorados na Fase 1, exceto se adicionarmos exceções no futuro)
     # Todos os relatórios pesados na raiz (ex: NEOPZ_TECHNICAL_ASSESSMENT.md)
     # foram removidos do índice do RAG porque poluíam o pool com texto acadêmico.
-    print(f"  Deliverables raiz ignorados (apenas para leitura humana).")
+    print("  Deliverables raiz ignorados (apenas para leitura humana).")
 
     return docs
 

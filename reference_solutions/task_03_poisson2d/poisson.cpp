@@ -1,60 +1,91 @@
-// poisson.cpp — Solução de referência: Poisson 2D com a API ATUAL do NeoPZ
+// poisson.cpp — Reference solution: 2D Poisson with the CURRENT NeoPZ API
 //
-//   -∇²u = f  em [0,1]×[0,1],  u = 0 no contorno (Dirichlet homogêneo)
+//   -∇²u = f  in [0,1]×[0,1],  u = 0 on the boundary (homogeneous Dirichlet)
 //
-// Referência curada para o assistente LabMeC: cada chamada abaixo foi
-// conferida contra os headers do snapshot em base_de_dados/neopz
-// (assinaturas reais, API pós-refatoração de materiais — NADA de
-// TPZMatLaplacian/TPZDummyFunction, que são a API antiga).
+// Curated reference for the LabMeC assistant: every call below was
+// checked against the headers of the snapshot in base_de_dados/neopz
+// (real signatures, post-material-refactoring API — NO
+// TPZMatLaplacian/TPZDummyFunction, which are the old API).
 
 #include "pzgmesh.h"            // TPZGeoMesh
 #include "TPZGeoMeshTools.h"    // TPZGeoMeshTools::CreateGeoMeshOnGrid
 #include "MMeshType.h"          // MMeshType::ETriangular
+#include "TPZVTKGeoMesh.h"      // TPZVTKGeoMesh::PrintGMeshVTK
 #include "pzcmesh.h"            // TPZCompMesh
-#include "Poisson/TPZMatPoisson.h"  // TPZMatPoisson<STATE> (API atual — o
-                                    // include precisa do prefixo da família:
-                                    // só "TPZMatPoisson.h" NÃO compila)
+#include "Poisson/TPZMatPoisson.h"  // TPZMatPoisson<STATE> (current API — the
+                                    // include needs the family prefix:
+                                    // plain "TPZMatPoisson.h" does NOT compile)
 #include "TPZLinearAnalysis.h"  // TPZLinearAnalysis
-#include "pzskylstrmatrix.h"    // TPZSkylineStructMatrix
+#include "TPZSSpStructMatrix.h" // TPZSSpStructMatrix (symmetric sparse / MKL Pardiso)
+#include "pzskylstrmatrix.h"    // TPZSkylineStructMatrix (portable fallback)
 #include "pzstepsolver.h"       // TPZStepSolver
 #include "pzmanvector.h"        // TPZManVector
 #include "pzfmatrix.h"          // TPZFMatrix
+#include "pzvec.h"              // TPZVec
+#include "TPZVTKGenerator.h"    // TPZVTKGenerator (post-processing to .vtk)
+#include <fstream>
+#include <iostream>
+#include <string>
+
+enum EMatid { ENone, EDomain, EBC };   // material ids: 0 is never used
+constexpr int nThreads{4};             // number of threads for assembly and post-processing
+
+TPZGeoMesh *CreateGMesh(int nDiv);
+TPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder);
+void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh);
+void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);
 
 int main() {
-    // ── 1. Malha geométrica ──────────────────────────────────────────────
+    constexpr int pOrder{2};
+    TPZGeoMesh *gmesh = CreateGMesh(8);
+    {
+        std::ofstream out("gmesh.vtk");
+        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);
+    }
+    TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);
+    std::cout << "NEquations: " << cmesh->NEquations() << std::endl;
+    TPZLinearAnalysis an(cmesh);
+    SolveProblem(an, cmesh);
+    PrintResults(cmesh, "poisson2d");
+    delete cmesh;
+    delete gmesh;
+    return 0;
+}
+
+// ── Geometric mesh ────────────────────────────────────────────────────────
+TPZGeoMesh *CreateGMesh(int nDiv) {
     constexpr int dim{2};
-    // minX/maxX SEMPRE têm 3 coordenadas, mesmo em 2D (o código dá
-    // DebugStop se tiverem outro tamanho)
+    // minX/maxX ALWAYS have 3 coordinates, even in 2D (the code hits
+    // DebugStop if they have another size)
     const TPZManVector<REAL, 3> minX = {0., 0., 0.};
     const TPZManVector<REAL, 3> maxX = {1., 1., 0.};
-    const TPZManVector<int, 2> nDivs = {8, 8};  // tamanho = dim
+    const TPZManVector<int, 2> nDivs = {nDiv, nDiv};  // size = dim
 
-    // matids precisa de dim*2 + 1 ids quando createBoundEls=true:
-    // em 2D são 5 (1 do domínio + 4 dos contornos). Passar só {1} dá
-    // DebugStop dentro do NeoPZ.
-    constexpr int matIdDominio{1};
-    constexpr int matIdContorno{-1};
-    const TPZManVector<int, 5> matIds = {matIdDominio, matIdContorno,
-                                         matIdContorno, matIdContorno,
-                                         matIdContorno};
+    // matids needs dim*2 + 1 ids when createBoundEls=true:
+    // in 2D that is 5 (1 for the domain + 4 for the boundaries). Passing
+    // only {EDomain} hits DebugStop inside NeoPZ.
+    const TPZManVector<int, 5> matIds = {EDomain, EBC, EBC, EBC, EBC};
 
-    TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMeshOnGrid(
+    return TPZGeoMeshTools::CreateGeoMeshOnGrid(
         dim, minX, maxX, matIds, nDivs, MMeshType::ETriangular,
         /*createBoundEls=*/true);
+}
 
-    // ── 2. Malha computacional ───────────────────────────────────────────
-    constexpr int pOrder{2};
+// ── Computational mesh + material + boundary ─────────────────────────────
+TPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {
+    constexpr int dim{2};
     auto *cmesh = new TPZCompMesh(gmesh);
     cmesh->SetDimModel(dim);
     cmesh->SetDefaultOrder(pOrder);
-    cmesh->SetAllCreateFunctionsContinuous();  // aproximação H1 contínua
+    cmesh->SetAllCreateFunctionsContinuous();  // continuous H1 approximation
 
-    // ── 3. Material — SEMPRE no heap (a malha assume a posse do ponteiro;
-    //      criar na stack e passar &material dá crash na destruição) ──────
-    auto *mat = new TPZMatPoisson<STATE>(matIdDominio, dim);
+    // Material — ALWAYS on the heap (the mesh takes ownership of the
+    // pointer; creating it on the stack and passing &material crashes
+    // on destruction)
+    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);
 
-    // Termo fonte f via std::function (API atual). A API antiga usava
-    // TPZDummyFunction — não misturar as duas.
+    // Source term f via std::function (current API). The old API used
+    // TPZDummyFunction — do not mix the two.
     mat->SetForcingFunction(
         [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {
             result[0] = 1.;  // f(x,y) = 1
@@ -62,35 +93,42 @@ int main() {
         pOrder);
     cmesh->InsertMaterialObject(mat);
 
-    // ── 4. Condição de contorno Dirichlet homogênea (tipo 0) ─────────────
-    // tipos: 0 = Dirichlet, 1 = Neumann, 2 = Robin
+    // Homogeneous Dirichlet boundary condition (type 0)
+    // types: 0 = Dirichlet, 1 = Neumann, 2 = Robin
     TPZFMatrix<STATE> val1(1, 1, 0.);
     TPZManVector<STATE, 1> val2 = {0.};
-    auto *bnd = mat->CreateBC(mat, matIdContorno, 0, val1, val2);
+    auto *bnd = mat->CreateBC(mat, EBC, 0, val1, val2);
     cmesh->InsertMaterialObject(bnd);
 
-    // ── 5. Construir a malha (sem AutoBuild não existe sistema algum) ────
+    // Without AutoBuild there is no system at all
     cmesh->AutoBuild();
+    return cmesh;
+}
 
-    // ── 6. Análise: montar e resolver ────────────────────────────────────
-    TPZLinearAnalysis an(cmesh);
+// ── Assemble and solve ────────────────────────────────────────────────────
+void SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {
+#ifdef PZ_USING_MKL
+    TPZSSpStructMatrix<STATE> strmat(cmesh);
+#else
     TPZSkylineStructMatrix<STATE> strmat(cmesh);
+#endif
+    strmat.SetNumThreads(nThreads);
     an.SetStructuralMatrix(strmat);
     TPZStepSolver<STATE> solver;
-    solver.SetDirect(ECholesky);  // matriz do Laplaciano é SPD
+    solver.SetDirect(ELDLt);  // symmetric system — the standard direct solver
     an.SetSolver(solver);
-    an.Assemble();  // monta rigidez + vetor de carga (Solve NÃO monta sozinho)
+    an.Assemble();  // assembles stiffness + load vector (Solve does NOT assemble)
     an.Solve();
+}
 
-    // ── 7. Pós-processamento (VTK para o Paraview) ───────────────────────
-    // Nomes de variável do TPZMatPoisson: "Solution" (escalar) e
-    // "Derivative" (vetor) — ver TPZMatPoisson::VariableIndex
-    const TPZManVector<std::string, 1> scalnames = {"Solution"};
-    const TPZManVector<std::string, 1> vecnames = {"Derivative"};
-    an.DefineGraphMesh(dim, scalnames, vecnames, "poisson2d.vtk");
-    an.PostProcess(/*resolucao=*/1, dim);
-
-    delete cmesh;
-    delete gmesh;
-    return 0;
+// ── Post-processing (VTK for Paraview) ────────────────────────────────────
+// TPZMatPoisson field names (see TPZMatPoisson::VariableIndex):
+// "Solution" (scalar) and "Derivative" (vector). An unknown name makes
+// TPZVTKGenerator hit DebugStop at runtime.
+void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile) {
+    constexpr int vtkRes{1};
+    TPZVec<std::string> fields = {"Solution", "Derivative"};
+    auto vtk = TPZVTKGenerator(cmesh, fields, plotfile, vtkRes);
+    vtk.SetNThreads(nThreads);
+    vtk.Do();  // writes <plotfile>.0.vtk
 }

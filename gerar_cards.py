@@ -1,0 +1,302 @@
+"""
+gerar_cards.py  —  gera "cards de classe" (.md compactos) a partir dos headers reais.
+
+Para cada classe pedida, lê o header apontado em
+header_index/class_header_index.json (caminho relativo a base_de_dados/neopz/)
+e extrai VERBATIM as declarações públicas de métodos/construtores —
+nenhum caractere da assinatura é inventado: só linhas copiadas do header,
+com comentários inline removidos e continuações unidas numa linha só.
+
+Saída: wiki_neopz/wiki/classes/<Classe>.md  (indexada por indexer_wiki.py)
+
+Uso:
+
+    uv run gerar_cards.py TPZElasticity3D TPZCompMeshTools ...
+    uv run gerar_cards.py --todas   # todas as classes com header + índice de métodos
+
+Determinístico e idempotente: mesma entrada → mesmo arquivo.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+HEADER_INDEX = Path("header_index/class_header_index.json")
+COLLISIONS_INDEX = Path("header_index/collisions.json")
+METHODS_INDEX = Path("banco_chroma_develop/class_methods_index.json")
+NEOPZ_DIR = Path("base_de_dados/neopz")
+SAIDA_DIR = Path("wiki_neopz/wiki/classes")
+
+# especificadores de acesso no corpo da classe
+_RE_ACESSO = re.compile(r"^\s*(public|private|protected)\s*:")
+# início da declaração: `class Nome`, `struct Nome` ou `namespace Nome`
+_RE_DECL = {
+    "class":     re.compile(r"\bclass\s+{nome}\b"),
+    "struct":    re.compile(r"\bstruct\s+{nome}\b"),
+    "namespace": re.compile(r"\bnamespace\s+{nome}\b"),
+}
+_RE_COMENT = re.compile(r"//.*")
+
+
+def _achar_corpo(linhas: list, nome: str):
+    """Localiza a declaração de `nome` e devolve (tipo, indice do '{').
+
+    Procura class/struct/namespace nessa ordem de preferência real:
+    testa cada linha por qualquer um dos três e usa a primeira ocorrência.
+    """
+    padroes = {k: re.compile(p.pattern.format(nome=re.escape(nome)))
+               for k, p in _RE_DECL.items()}
+    for i, linha in enumerate(linhas):
+        if linha.lstrip().startswith("//"):
+            continue
+        for tipo, pat in padroes.items():
+            if pat.search(linha):
+                # achar o '{' que abre o corpo (pode estar linhas abaixo)
+                for j in range(i, len(linhas)):
+                    if "{" in linhas[j]:
+                        return tipo, j
+                return None, None
+    return None, None
+
+
+def _limpa(linha: str) -> str:
+    """Remove comentário inline e normaliza espaços."""
+    return _RE_COMENT.sub("", linha).strip()
+
+
+def extrair_publicos(linhas: list, nome: str) -> list:
+    """Extrai declarações verbatim da seção public: do corpo de `nome`.
+
+    Se não houver seção public: (struct/namespace), usa o corpo inteiro.
+    Só guarda declarações que contêm '(' (métodos e construtores).
+    """
+    tipo, abre = _achar_corpo(linhas, nome)
+    if tipo is None:
+        return []
+
+    # 1) coleta as linhas do corpo com o acesso vigente em cada uma
+    prof = 0
+    acesso = "public" if tipo in ("struct", "namespace") else "private"
+    corpo = []          # (acesso, linha_limpa)
+    tem_public = False
+    for linha in linhas[abre:]:
+        # remove comentários antes de contar chaves
+        limpa = _RE_COMENT.sub("", linha)
+        delta = limpa.count("{") - limpa.count("}")
+        if prof == 1:
+            m = _RE_ACESSO.match(limpa)
+            if m:
+                acesso = m.group(1)
+                if acesso == "public":
+                    tem_public = True
+            elif limpa.strip():
+                if "{" in limpa:
+                    # bloco (enum, corpo inline): a continuação ocorre com
+                    # prof>1 e não entra no corpo. Guarda o que vem antes
+                    # do '{' (pode ser a assinatura) + sentinela de flush.
+                    antes = limpa.split("{")[0].strip()
+                    if antes:
+                        corpo.append((acesso, antes))
+                    corpo.append((acesso, "\x00"))
+                else:
+                    corpo.append((acesso, limpa))
+        prof += delta
+        if prof <= 0:
+            break
+
+    corpo = [l for a, l in corpo if not tem_public or a == "public"]
+
+    # 2) junta declarações multi-linha: acumula até ';'
+    decls = []
+    buf = ""
+    def _flush(buf):
+        """Emite as declarações de `buf` (pode haver mais de uma por linha)."""
+        for parte in re.sub(r"\s+", " ", buf).split(";"):
+            parte = parte.strip()
+            if "(" in parte and not parte.startswith(
+                    ("if", "for", "while", "switch", "return")):
+                decls.append(parte)
+
+    for linha in corpo:
+        linha = linha.strip()
+        if linha == "\x00":          # corpo inline/enum: a assinatura já está em buf
+            _flush(buf)
+            buf = ""
+            continue
+        if not linha or linha.startswith("#") or linha.startswith("using ") \
+                or linha.startswith("typedef") or linha.startswith("friend "):
+            continue
+        buf = (buf + " " + linha).strip() if buf else linha
+        if ";" in linha:
+            _flush(buf)
+            buf = ""
+    _flush(buf)
+    return decls
+
+
+_NOTAS_CARDS = {
+    "TPZVTKGenerator": [
+        "`SetSolution`, `Generate`, `Write`, `Export` do NOT exist — the solution is already stored in `TPZCompMesh` after `an.Solve()`; pass `an.Mesh()` (or `cmesh`) to the constructor and call `vtk.Do()`.",
+    ],
+    "TPZGeoMesh": [
+        "`NodeVec().PushBack`, `NodeVec().Append`, `ElementVec().PushBack`, `AddNode`, `AddElement` do NOT exist, and `CreateUniqueNodeId()` does NOT allocate a node in `NodeVec()`.",
+        "To add a node: `int64_t idx = gmesh->NodeVec().AllocateNewElement(); gmesh->NodeVec()[idx].Initialize(coord, *gmesh);`.",
+        "To create an element: `int64_t elIdx = -1; gmesh->CreateGeoElement(ETriangle, nodeIndices, matId, elIdx);` (4 args; 1st arg is `MElementType` such as `ETriangle` or `EQuadrilateral` from `pzeltype.h`, NEVER `TPZTriangle::ClassId()`; 4th arg is an `int64_t` variable by reference, NEVER `-1`).",
+    ],
+    "TPZManVector": [
+        "No constructor takes 3+ element values in parentheses `TPZManVector<REAL, 3> v(x, y, z)` — use brace initializer list `TPZManVector<REAL, 3> v = {x, y, z};` or `TPZManVector<REAL, 3> v(3, 0.0);`.",
+    ],
+    "TPZCompMeshTools": [
+        "Canonical static condensation sequence on `TPZCompMesh *cmesh`: `TPZCompMeshTools::GroupElements(cmesh); TPZCompMeshTools::CreatedCondensedElements(cmesh, true);` (or `TPZCompMeshTools::CondenseElements(cmesh, 0, true);`), then solve with `TPZLinearAnalysis an(cmesh); an.Assemble(); an.Solve();`, then `TPZCompMeshTools::UnCondensedElements(cmesh);`.",
+        "`TPZLinearAnalysis::SetMaterial` and `TPZNonLinMultGridAnalysis` do NOT exist — materials belong in `cmesh->InsertMaterialObject(mat)`.",
+    ],
+    "TPZBndCondT": [
+        "Never instantiate directly with `new TPZBndCondT` — always create via `TPZBndCondT<STATE> *bc = mat->CreateBC(mat, bcId, bcType, val1, val2);` and insert with `cmesh->InsertMaterialObject(bc);` (types: 0 = Dirichlet, 1 = Neumann, 2 = Robin/mixed).",
+        "For position-dependent (non-constant) boundary conditions, call `bc->SetForcingFunctionBC(bcFunc, pOrder);` where `bcFunc` takes 3 arguments: `[](const TPZVec<REAL> &loc, TPZVec<STATE> &val, TPZFMatrix<STATE> &deriv) { val[0] = ...; }`. (`SetForcingFunction` with 2 args is for domain materials, NOT `TPZBndCondT`).",
+    ],
+    "TPZHDivApproxCreator": [
+        "Set polynomial order with `hdivCreator.SetDefaultOrder(pOrder);` (`HdivFamily()` is a getter taking 0 args; to change family call `SetHdivFamily(HDivFamily::EHDivStandard)` with values from `TPZEnumApproxFamily.h`: `EHDivStandard`, `EHDivConstant`, `EHDivKernel`).",
+    ],
+    "TPZLogger": [
+        "`pzlog.h` exists in EVERY NeoPZ build: include it unconditionally (`#include \"pzlog.h\"`), never inside `#ifdef PZ_LOG`. `PZ_LOG` is defined in `pz_config.h`, which `pzlog.h` itself includes, so `#ifdef PZ_LOG` before that include is always false and logging never turns on.",
+        "Only the `TPZLogger` class and the `LOGPZ_DEBUG`/`LOGPZ_INFO` macros depend on the build (`-DUSING_LOG4CXX=ON` defines `PZ_LOG`): put the logger declaration, `TPZLogger::InitializePZLOG()` and those calls inside `#ifdef PZ_LOG ... #endif`. `LOGPZ_WARN`/`LOGPZ_ERROR`/`LOGPZ_FATAL` exist in both builds.",
+        "`TPZLogger()` (default constructor) does NOT exist: `TPZLogger logger(\"myapp.solver\");`. Test `logger.isDebugEnabled()` before building the message.",
+    ],
+    "TPZEigenAnalysis": [
+        "Unrelated to the Eigen3 library: it solves eigen*value* problems and needs LAPACK (`PZ_USING_LAPACK`), not `USING_EIGEN`. Never guard it with `#ifdef PZ_USING_EIGEN`.",
+        "`EigenSolver()` is a template: `an.EigenSolver<STATE>()` — `an.EigenSolver()` without `<STATE>` does not compile. Eigenvalues are complex: `TPZVec<CSTATE> w`, never `TPZVec<STATE>`.",
+        "A generalised problem K x = lambda M x in `TPZEigenAnalysis` needs a material implementing `TPZMatGeneralisedEigenVal`; `TPZMatPoisson` is not one. For a small problem assemble K and M with `TPZFStructMatrix` and use `TPZLapackEigenSolver` directly (see the metis-lapack-eigen recipe).",
+    ],
+    "TPZLapackEigenSolver": [
+        "Unrelated to the Eigen3 library: needs LAPACK (`#ifdef PZ_USING_LAPACK`).",
+        "`SolveEigenProblem(A, w)` / `SolveGeneralisedEigenProblem(A, B, w)` are protected. Public flow: `eig.SetMatrixA(new TPZFMatrix<STATE>(K)); eig.SetMatrixB(new TPZFMatrix<STATE>(M)); eig.SetAsGeneralised(true); TPZVec<CSTATE> w; eig.Solve(w);` (eigenvalues are complex: `CSTATE`).",
+    ],
+    "TPZGeoMeshTools": [
+        "`CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, use `TPZGeoMeshTools::CreateGeoMesh1D(...)` or allocate nodes manually (`gmesh->NodeVec().AllocateNewElement()`) and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.",
+    ],
+    "TPZLinearAnalysis": [
+        "Inherits from `TPZAnalysis` (so these real methods are available on `TPZLinearAnalysis` even though declared in `TPZAnalysis.h`): `SetExact(std::function<void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)> exact, int pOrder)`, `PostProcessError(TPZVec<REAL> &errors, bool store_error = true, std::ostream &out = std::cout)`, `SetStructuralMatrix`, `SetSolver`, `Assemble`, `Solve`, `Run`, `Solution`.",
+        "To compute exact L2/H1 errors: call `an.SetExact(exactSol, pOrder);` and **pre-allocate `errors` with size 3**: `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (`ComputeErrors` and `EvaluateError` do NOT exist). **CRITICAL:** passing an empty `TPZVec<REAL> errors;` crashes at runtime with `DebugStop` (`nerrors 3 true_error.NElements 0`).",
+    ],
+    "TPZMatPoisson": [
+        "Inherits `SetForcingFunction`, `CreateBC` from `TPZMaterialT`/`TPZMatBase` and `SetExactSol` from `TPZMatErrorSingleSpace<STATE>`; exact errors are computed via `TPZLinearAnalysis::SetExact(...)` + `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (always pre-allocate `errors` with size 3).",
+    ],
+    "TPZDarcyFlow": [
+        "Always call `mat->SetConstantPermeability(k);` in H1 Darcy. Inherits `SetForcingFunction` and `CreateBC` from `TPZMatBase`; exact errors are computed via `TPZLinearAnalysis::SetExact(exactSol, pOrder)` + `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (**always** pre-allocate `errors` with size 3 — an empty `TPZVec<REAL> errors;` triggers `DebugStop`; do NOT call `EvaluateError` directly on `TPZCompMesh`).",
+    ],
+    "TPZMaterialDataT": [
+        "Inherits all geometry/shape public members from `TPZMaterialData`: `phi` (N×1 shape functions), `dphix` (dim×N derivatives in element axes — note the name is `dphix`, NOT `dphi`! Convert to global XYZ with `TPZAxesTools<REAL>::Axes2XYZ(data.dphix, dphix_xyz, data.axes)`), `divphi`, `curlphi`, `axes`, `jacobian`, `jacinv`, `detjac`, `x`, `normal`, `HSize`.",
+        "Solution members on `TPZMaterialDataT<TVar>`: `sol` (`sol[0][0]` for 1st scalar solution), `dsol` (`dsol[0](d, 0)` for derivative d of 1st solution), `divsol`, `curlsol`.",
+    ],
+    "TPZH1ApproxCreator": [
+        "MUST call `h1Creator.SetProbType(ProblemType::EDarcy);` (for scalar H1 problems like Poisson/Darcy) or `ProblemType::EElastic` BEFORE `CreateClassicH1ApproximationSpace()` or `CreateApproximationSpace()`; omitting `SetProbType` aborts at runtime with `DebugStop(\"You have to set a proper problem type!\")`.",
+        "Also call `h1Creator.SetDefaultOrder(pOrder);`, `h1Creator.InsertMaterialObject(mat);`, `h1Creator.InsertMaterialObject(bc);`, and `TPZCompMesh *cmesh = h1Creator.CreateClassicH1ApproximationSpace();` for a standard single-space H1 mesh.",
+    ],
+    "TPZHCurlProjection": [
+        "The target function passed to `SetForcingFunction([](const TPZVec<REAL> &x, TPZVec<STATE> &res) { ... }, pOrder)` receives `res` sized to `fDim + fCurlDim` (**3 entries in 2D**: `res[0], res[1]` = 2D vector field and `res[2]` = scalar z-curl; **6 entries in 3D**: `res[0..2]` = field and `res[3..5]` = 3D curl). Do NOT access beyond `res.size()-1`, and always call `SetAllCreateFunctionsHCurl()` + `AutoBuild()`.",
+    ],
+    "TPZGeoElSide": [
+        "`Element()` takes **0 arguments**: write `TPZGeoEl *el = side.Element();` (NEVER `side.Element(gmesh)`!).",
+        "To iterate over all geometric neighbors of `(gel, side)`: `TPZGeoElSide start(gel, side); TPZGeoElSide neigh = start.Neighbour(); while (neigh != start) { TPZGeoEl *nel = neigh.Element(); int nside = neigh.Side(); neigh = neigh.Neighbour(); }`.",
+    ],
+    "TPZEquationFilter": [
+        "`TPZStructMatrix` is an **abstract** base class — NEVER declare `TPZStructMatrix strmat(cmesh);`. Instantiate a concrete matrix such as `TPZSkylineStructMatrix<STATE> strmat(cmesh);` or `TPZSpStructMatrix<STATE> strmat(cmesh);` and configure `TPZEquationFilter filter(cmesh->NEquations()); filter.SetActiveEquations(activeEqs); strmat.EquationFilter() = filter;`.",
+    ],
+    "TPZStructMatrix": [
+        "Abstract base class — NEVER instantiate `TPZStructMatrix` directly. Use concrete subclasses: `TPZSkylineStructMatrix<STATE>` (symmetric), `TPZSkylineNSymStructMatrix<STATE>` (non-symmetric), `TPZSpStructMatrix<STATE>` (general sparse), or `TPZSSpStructMatrix<STATE>` (symmetric sparse).",
+    ],
+    "TPZVTKGeoMesh": [
+        "Exports a `TPZGeoMesh *` (geometric mesh) to VTK: `std::ofstream out(\"gmesh.vtk\"); TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out, true);`.",
+        "NEVER pass a `TPZGeoMesh *` to `TPZVTKGenerator` (`TPZVTKGenerator` is only for `TPZCompMesh *` solutions).",
+    ],
+    "TPZStepSolver": [
+        "For iterative solvers (`SetCG`, `SetGMRES`, `SetBiCGStab`), NEVER pass the solver instance itself as its own preconditioner (e.g. `step.SetGMRES(..., step, ...)` causes infinite recursion!). Always create a separate preconditioner object first: `TPZStepSolver<STATE> precond; precond.SetJacobi(1, 0.0, 0); TPZStepSolver<STATE> step; step.SetGMRES(1000, 30, precond, 1e-10, 0); an.SetSolver(step);`.",
+    ],
+    "TPZParFrontStructMatrix": [
+        "`TPZParFrontStructMatrix<TFront, TVar = STATE, TPar = TPZStructMatrixOR<TVar>>` is a template class whose first template parameter `TFront` has NO default (`TPZParFrontStructMatrix strmat(cmesh);` fails to compile). Always specify the front matrix type explicitly, e.g. `#include \"TPZParFrontStructMatrix.h\"` + `#include \"TPZFrontSym.h\"` and `TPZParFrontStructMatrix<TPZFrontSym<STATE>> strmat(cmesh); strmat.SetNumThreads(4);` (or `TPZFrontNonSym<STATE>` from `\"TPZFrontNonSym.h\"` for non-symmetric systems).",
+    ],
+    "TPZAutoPointer": [
+        "Reference-counted smart pointer (`#include \"tpzautopointer.h\"`) used in NeoPZ primarily for shared global matrices (`TPZAutoPointer<TPZMatrix<STATE>> mat = new TPZFMatrix<STATE>(3, 3, 0.0);`) and structural matrices/solvers. By contrast, materials (`new TPZMatPoisson<STATE>(id, dim)`) and boundary conditions (`TPZBndCondT<STATE> *bc = mat->CreateBC(mat, bcId, 0, val1, val2);`) passed to `cmesh->InsertMaterialObject(...)` are raw heap pointers whose sole ownership transfers directly to `TPZCompMesh` (the mesh deletes them in its destructor — NEVER allocate materials on the stack and NEVER wrap them in `TPZAutoPointer`). Keep illustrative snippets minimal (3-6 self-contained lines, NO `...` placeholders and NO mesh-generation boilerplate).",
+    ],
+}
+
+
+def _include_curto(header_rel: str) -> str:
+    partes = Path(header_rel).parts
+    if len(partes) >= 3 and partes[0] == "Material":
+        return "/".join(partes[1:])
+    return Path(header_rel).name
+
+
+def _resolver_header(nome: str, index: dict, collisions: dict):
+    header_rel = index.get(nome)
+    if header_rel is not None:
+        return header_rel
+    candidatos = [
+        c for c in collisions.get(nome, [])
+        if "needrefactor" not in Path(c).parts and "PerfTests" not in Path(c).parts
+    ]
+    if len(candidatos) == 1:
+        return candidatos[0]
+    return None
+
+
+def gerar_card(nome: str, header_rel: str) -> str:
+    header_path = NEOPZ_DIR / header_rel
+    texto = header_path.read_text(encoding="utf-8", errors="replace")
+    # remove comentários de bloco /** ... */ antes de quebrar em linhas
+    texto = re.sub(r"/\*.*?\*/", "", texto, flags=re.DOTALL)
+    linhas = texto.splitlines()
+    decls = extrair_publicos(linhas, nome)
+    inc = _include_curto(header_rel)
+
+    out = [f"# {nome} — API card",
+           "",
+           f"Generated from `{header_rel}` — do not edit by hand.",
+           "",
+           f'Include: `"{inc}"` (in C++ code: `#include "{inc}"`)',
+           "",
+           "Public methods (exact declarations from the header):"]
+    out += [f"- `{d}`" for d in decls] or ["- (nenhuma declaração pública encontrada)"]
+    if nome in _NOTAS_CARDS:
+        out += ["", "Does NOT exist (common mistakes):"]
+        out += [f"- {nota}" for nota in _NOTAS_CARDS[nome]]
+    return "\n".join(out) + "\n"
+
+
+def main():
+    args = sys.argv[1:]
+    index = json.loads(HEADER_INDEX.read_text())
+    collisions = json.loads(COLLISIONS_INDEX.read_text()) if COLLISIONS_INDEX.exists() else {}
+
+    if args == ["--todas"]:
+        metodos = json.loads(METHODS_INDEX.read_text())
+        alvos = sorted(c for c in index if c in metodos)
+        print(f"  --todas: {len(alvos)} classes com header + índice de métodos")
+    elif args:
+        alvos = args
+    else:
+        print(__doc__)
+        sys.exit(1)
+
+    SAIDA_DIR.mkdir(parents=True, exist_ok=True)
+    escritos = 0
+    for nome in alvos:
+        header_rel = _resolver_header(nome, index, collisions)
+        if header_rel is None:
+            print(f"  ❌ {nome}: não está em {HEADER_INDEX}")
+            continue
+        if not (NEOPZ_DIR / header_rel).exists():
+            print(f"  ❌ {nome}: header não encontrado: {NEOPZ_DIR / header_rel}")
+            continue
+        card = gerar_card(nome, header_rel)
+        (SAIDA_DIR / f"{nome}.md").write_text(card, encoding="utf-8")
+        escritos += 1
+        print(f"  ✍️  {nome}.md  ({card.count(chr(10)) - 8} declarações, de {header_rel})")
+
+    print(f"\n✅ {escritos} cards escritos em {SAIDA_DIR}/")
+    print("   Rode `uv run indexer_wiki.py` para reindexar a wiki.")
+
+
+if __name__ == "__main__":
+    main()

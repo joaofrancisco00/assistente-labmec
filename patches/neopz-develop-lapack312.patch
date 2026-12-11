@@ -1,0 +1,229 @@
+diff --git a/Common/CMakeLists.txt b/Common/CMakeLists.txt
+index 73e4ef7..54515f7 100644
+--- a/Common/CMakeLists.txt
++++ b/Common/CMakeLists.txt
+@@ -19,6 +19,7 @@ set(headers
+     TPZConsLawTypes.h
+     TPZElectromagneticConstants.h
+     TPZLapack.h
++    TPZLapackStrlenCompat.h
+     TPZReschedulableTask.h
+     TPZTask.h
+     TPZTaskGroup.h
+diff --git a/Common/TPZLapack.h b/Common/TPZLapack.h
+index 613f82e..fa55f83 100644
+--- a/Common/TPZLapack.h
++++ b/Common/TPZLapack.h
+@@ -23,6 +23,14 @@ typedef lapack_complex_double vardoublecomplex;
+ typedef lapack_complex_float varfloatcomplex;
+ typedef int lapack_int;
+ #include "lapacke.h"
++#include "TPZLapackStrlenCompat.h"
++// pzfmatrix.cpp uses CBLAS (cblas_dgemm, CBLAS_TRANSPOSE): with MKL it comes
++// from mkl.h and on macOS from Accelerate; elsewhere include it explicitly.
++#if __has_include(<cblas.h>)
++#include <cblas.h>
++#elif __has_include(<openblas/cblas.h>)
++#include <openblas/cblas.h>
++#endif
+ #endif
+ #endif
+ 
+diff --git a/Common/TPZLapackStrlenCompat.h b/Common/TPZLapackStrlenCompat.h
+new file mode 100644
+index 0000000..f74c291
+--- /dev/null
++++ b/Common/TPZLapackStrlenCompat.h
+@@ -0,0 +1,192 @@
++#ifndef TPZLapackStrlenCompatH
++#define TPZLapackStrlenCompatH
++
++/* LAPACK >= 3.9.1 (reference lapack.h/lapacke.h) declares the Fortran routines
++   with the hidden string-length arguments at the end
++   (LAPACK_FORTRAN_STRLEN_END), e.g. dgeev_(..., size_t, size_t). NeoPZ calls
++   the routines without them. The LAPACK_<name>(...) macros of lapack.h append
++   the lengths (all NeoPZ char arguments have length 1), so each <name>_ call
++   is redirected to its macro. The inner <name>_ token produced by the
++   expansion is not expanded again (C preprocessor self-reference rule).
++   Must be included AFTER lapacke.h. */
++#ifdef LAPACK_FORTRAN_STRLEN_END
++#ifdef LAPACK_cgeev
++#define cgeev_(...) LAPACK_cgeev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_cggev
++#define cggev_(...) LAPACK_cggev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_chbev
++#define chbev_(...) LAPACK_chbev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_chbgv
++#define chbgv_(...) LAPACK_chbgv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_chsein
++#define chsein_(...) LAPACK_chsein(__VA_ARGS__)
++#endif
++#ifdef LAPACK_chseqr
++#define chseqr_(...) LAPACK_chseqr(__VA_ARGS__)
++#endif
++#ifdef LAPACK_cpbtrf
++#define cpbtrf_(...) LAPACK_cpbtrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_cpotrf
++#define cpotrf_(...) LAPACK_cpotrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgbsv
++#define dgbsv_(...) LAPACK_dgbsv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgbtrs
++#define dgbtrs_(...) LAPACK_dgbtrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgeev
++#define dgeev_(...) LAPACK_dgeev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgeqrf
++#define dgeqrf_(...) LAPACK_dgeqrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgesv
++#define dgesv_(...) LAPACK_dgesv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgesvd
++#define dgesvd_(...) LAPACK_dgesvd(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgetrf
++#define dgetrf_(...) LAPACK_dgetrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgetri
++#define dgetri_(...) LAPACK_dgetri(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dgetrs
++#define dgetrs_(...) LAPACK_dgetrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dggev
++#define dggev_(...) LAPACK_dggev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dhsein
++#define dhsein_(...) LAPACK_dhsein(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dhseqr
++#define dhseqr_(...) LAPACK_dhseqr(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dorgqr
++#define dorgqr_(...) LAPACK_dorgqr(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dormqr
++#define dormqr_(...) LAPACK_dormqr(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dpbsv
++#define dpbsv_(...) LAPACK_dpbsv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dpbtrf
++#define dpbtrf_(...) LAPACK_dpbtrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dposv
++#define dposv_(...) LAPACK_dposv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dpotrf
++#define dpotrf_(...) LAPACK_dpotrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dsbev
++#define dsbev_(...) LAPACK_dsbev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dsbgv
++#define dsbgv_(...) LAPACK_dsbgv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dsysv
++#define dsysv_(...) LAPACK_dsysv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_dsytrs
++#define dsytrs_(...) LAPACK_dsytrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sgbsv
++#define sgbsv_(...) LAPACK_sgbsv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sgbtrs
++#define sgbtrs_(...) LAPACK_sgbtrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sgeev
++#define sgeev_(...) LAPACK_sgeev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sgesv
++#define sgesv_(...) LAPACK_sgesv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sgetrf
++#define sgetrf_(...) LAPACK_sgetrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sgetri
++#define sgetri_(...) LAPACK_sgetri(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sgetrs
++#define sgetrs_(...) LAPACK_sgetrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sggev
++#define sggev_(...) LAPACK_sggev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_shsein
++#define shsein_(...) LAPACK_shsein(__VA_ARGS__)
++#endif
++#ifdef LAPACK_shseqr
++#define shseqr_(...) LAPACK_shseqr(__VA_ARGS__)
++#endif
++#ifdef LAPACK_spbsv
++#define spbsv_(...) LAPACK_spbsv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_sposv
++#define sposv_(...) LAPACK_sposv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_spotrf
++#define spotrf_(...) LAPACK_spotrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_spotrs
++#define spotrs_(...) LAPACK_spotrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_ssbev
++#define ssbev_(...) LAPACK_ssbev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_ssbgv
++#define ssbgv_(...) LAPACK_ssbgv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_ssysv
++#define ssysv_(...) LAPACK_ssysv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_ssytrs
++#define ssytrs_(...) LAPACK_ssytrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zgeev
++#define zgeev_(...) LAPACK_zgeev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zgetrf
++#define zgetrf_(...) LAPACK_zgetrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zgetrs
++#define zgetrs_(...) LAPACK_zgetrs(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zggev
++#define zggev_(...) LAPACK_zggev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zhbev
++#define zhbev_(...) LAPACK_zhbev(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zhbgv
++#define zhbgv_(...) LAPACK_zhbgv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zhsein
++#define zhsein_(...) LAPACK_zhsein(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zhseqr
++#define zhseqr_(...) LAPACK_zhseqr(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zpbtrf
++#define zpbtrf_(...) LAPACK_zpbtrf(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zposv
++#define zposv_(...) LAPACK_zposv(__VA_ARGS__)
++#endif
++#ifdef LAPACK_zpotrf
++#define zpotrf_(...) LAPACK_zpotrf(__VA_ARGS__)
++#endif
++#endif
++
++#endif

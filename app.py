@@ -2,7 +2,7 @@
 Interface web do Assistente LabMeC (Gradio).
 
 Uso:
-    venv/bin/python app.py
+    uv run app.py
     # local:   http://localhost:7860
     # na rede: http://<ip-desta-maquina>:7860   (alunos do laboratório)
 
@@ -20,36 +20,15 @@ from pathlib import Path
 
 import gradio as gr
 
-import pipeline
 from pipeline import (
-    OLLAMA_MODEL,
-    NUM_CTX,
-    TEMPERATURE,
-    OllamaLLM,
-    HuggingFaceEmbeddings,
-    EMBED_MODEL,
     gerar_codigo,
     _registrar_interacao,
 )
+from pipeline.agent import gerar_codigo_agente
 
 # ── Carga única (modelos, índices, whitelists) ─────────────────────────────────
-print("Carregando modelos e banco de dados (uma vez, na subida do app)...")
-_embeddings = HuggingFaceEmbeddings(
-    model_name=EMBED_MODEL,
-    encode_kwargs={"normalize_embeddings": True},
-)
-_headers_db, _examples_db, _wiki_db = pipeline._carregar_bancos(_embeddings)
-_whitelist           = pipeline._carregar_whitelist()
-_headers_whitelist   = pipeline._carregar_headers_whitelist()
-_class_header_index  = pipeline._carregar_class_header_index()
-_collisions          = pipeline._carregar_collisions()
-_methods_whitelist   = pipeline._carregar_methods_whitelist()
-_class_methods_index = pipeline._carregar_class_methods_index()
-_renames             = pipeline._carregar_renames()
-_legacy_classes      = pipeline._carregar_legacy_classes()
-_system_base         = pipeline._carregar_system_prompt()
-_llm                 = OllamaLLM(model=OLLAMA_MODEL, temperature=TEMPERATURE, num_ctx=NUM_CTX)
-print("Pronto.\n")
+from pipeline.context import PipelineContext
+_ctx = PipelineContext.load()
 
 
 # ── Formatação da resposta final ───────────────────────────────────────────────
@@ -59,61 +38,89 @@ def _rodape(resultado: dict) -> str:
     linhas = []
 
     if resultado["correcoes_automaticas"]:
-        linhas.append("🔧 **Correções automáticas**: " + ", ".join(resultado["correcoes_automaticas"]))
+        linhas.append("🔧 **Automatic fixes**: " + ", ".join(resultado["correcoes_automaticas"]))
 
     compilacao = resultado.get("compilacao", {"status": "nao_executada", "erros": []})
 
     if not resultado["valido"]:
+        if resultado.get("erros_semanticos"):
+            linhas.append("⚠️ **Semantic errors**: " + " | ".join(resultado["erros_semanticos"]))
+        if resultado.get("erros_aridade"):
+            linhas.append("⚠️ **Signature errors (arity)**: " + " | ".join(resultado["erros_aridade"]))
         if resultado["alucinacoes"]:
-            linhas.append("⚠️ **Classes não verificadas**: " + ", ".join(resultado["alucinacoes"]))
+            linhas.append("⚠️ **Unverified classes**: " + ", ".join(resultado["alucinacoes"]))
         if resultado["includes"]:
-            linhas.append("⚠️ **Headers não verificados**: " + ", ".join(resultado["includes"].keys()))
+            linhas.append("⚠️ **Unverified headers**: " + ", ".join(resultado["includes"].keys()))
         if resultado["includes_por_classe"]:
-            linhas.append("⚠️ **Header faltando**: " + ", ".join(
+            linhas.append("⚠️ **Missing header**: " + ", ".join(
                 f"{c} → {h}" for c, h in resultado["includes_por_classe"].items()))
         if resultado["metodos_suspeitos"]:
-            linhas.append("⚠️ **Métodos não encontrados**: " + ", ".join(
+            linhas.append("⚠️ **Methods not found**: " + ", ".join(
                 f"{c}::{m}" for c, m in resultado["metodos_suspeitos"]))
+        if resultado.get("enums_invalidos"):
+            linhas.append("⚠️ **Invalid enum values**: " + ", ".join(
+                f"`{k}`" for k in resultado["enums_invalidos"]))
         # Erro de compilador é o único que a checagem de nomes não pega (método
         # de outra classe, assinatura errada) — vale mostrar a mensagem crua,
         # que diz exatamente onde está o problema
         if compilacao["erros"]:
-            linhas.append("❌ **O compilador recusou o código**:\n" + "\n".join(
+            linhas.append("❌ **The compiler rejected the code**:\n" + "\n".join(
                 f"- `{e}`" for e in compilacao["erros"]))
     elif compilacao["status"] == "ok":
-        linhas.append("✅ **Compilado** — o g++ aceitou o código: classes, métodos e "
-                      "assinaturas existem de verdade (o resultado físico não é verificado)")
+        linhas.append("✅ **Compiled and verified** — g++ accepted the code, signatures match and no modeling rule was violated.")
     else:
-        linhas.append("✅ **Nomes verificados** — classes, headers e métodos existem no NeoPZ "
-                      "(semântica e assinaturas não são checadas)")
+        linhas.append("✅ **Names and signatures verified** — classes, headers, methods and arity really exist in NeoPZ.")
+
+    execucao = resultado.get("execucao", {"status": "nao_executada"})
+    if execucao["status"] == "ok":
+        arquivos = ", ".join(f"`{a}`" for a in execucao.get("arquivos", []))
+        linhas.append(f"▶️ **Executed** — the program ran and exited with code 0 in {execucao.get('tempo_s', 0)}s"
+                      + (f"; files written: {arquivos}" if arquivos else "")
+                      + ". The physical result is still not verified.")
+    elif execucao["status"] == "resultado_inconsistente":
+        linhas.append("⚠️ **The program ran, but the result is inconsistent**:\n" + "\n".join(
+            f"- {problema}" for problema in execucao.get("problemas_resultado", [])))
+    elif execucao["status"] in ("crash", "erro_execucao", "timeout", "erro_build", "timeout_build"):
+        detalhe = {"crash": f"crashed ({execucao.get('sinal', '')})",
+                   "erro_execucao": f"exited with code {execucao.get('codigo_saida')}",
+                   "timeout": "did not finish within the time limit",
+                   "erro_build": "failed to link", "timeout_build": "took too long to build"}[execucao["status"]]
+        saida = execucao.get("saida") or "\n".join(execucao.get("erros", []))
+        linhas.append(f"⚠️ **Compiled, but the program {detalhe}**"
+                      + (f":\n```\n{saida}\n```" if saida else ""))
 
     if resultado["classes_legado"]:
-        dicas = [f"{c} → prefira {_renames[c]}" if c in _renames else c
+        dicas = [f"{c} → prefer {_ctx.renames[c]}" if c in _ctx.renames else c
                  for c in resultado["classes_legado"]]
-        linhas.append("⚠️ **API antiga usada**: " + ", ".join(dicas))
+        linhas.append("⚠️ **Old API used**: " + ", ".join(dicas))
 
     # A classe existe no NeoPZ, mas o header não está instalado nesta máquina —
     # o código não compila aqui, e isso NÃO é alucinação do modelo. O selo acima
     # já não diz "Compilado" nesse caso (a compilação é pulada), mas o usuário
     # precisa saber por que o código não vai passar no compilador dele.
     if resultado.get("classes_indisponiveis"):
-        linhas.append("⚠️ **Classe fora desta instalação do NeoPZ**: " + ", ".join(
+        linhas.append("⚠️ **Class outside this NeoPZ installation**: " + ", ".join(
             f"{c} ({m})" for c, m in sorted(resultado["classes_indisponiveis"].items())
-        ) + " — a classe existe no NeoPZ, mas o header não está instalado aqui, "
-            "então este código não compila nesta máquina")
+        ) + " — the class exists in NeoPZ, but its header is not installed here, "
+            "so this code does not compile on this machine")
+
+    if resultado.get("classes_usuario"):
+        linhas.append("ℹ️ **Classes defined in the answer** (not part of NeoPZ): "
+                      + ", ".join(f"{n} (derived from {', '.join(b)})"
+                                  for n, b in resultado["classes_usuario"].items()))
 
     # Código de teste/benchmark não é exemplo de uso da biblioteca: compila,
     # mas o CMake o transforma em executável separado, nunca na libpz. Ele só
     # chega aqui quando a API real não tinha nada melhor a oferecer — dizer
     # isso é mais honesto do que listá-lo no rodapé como fonte qualquer.
     if resultado.get("fontes_nao_api"):
-        linhas.append("ℹ️ **Fontes de teste/benchmark**: " + ", ".join(
+        linhas.append("ℹ️ **Test/benchmark sources**: " + ", ".join(
             f"`{Path(f).name}`" for f in resultado["fontes_nao_api"]
-        ) + " — é código de teste do NeoPZ, não a biblioteca: serve para entender "
-            "a classe, não como exemplo canônico de uso")
+        ) + " — this is NeoPZ test code, not the library: useful to understand "
+            "the class, not as a canonical usage example")
 
     fontes = ", ".join(sorted(Path(f).name for f in resultado["fontes"]))
-    linhas.append(f"📄 **Fontes** ({resultado['tentativas']} tentativa(s)): {fontes}")
+    linhas.append(f"📄 **Sources** ({resultado['tentativas']} attempt(s)): {fontes}")
 
     return "\n\n---\n" + "\n\n".join(linhas)
 
@@ -149,7 +156,7 @@ def _registrar_feedback(data: gr.LikeData):
 
 # ── Função de chat (generator: streaming na interface) ─────────────────────────
 
-def responder(mensagem, historico_ui):
+def responder(mensagem, historico_ui, usar_agente=False):
     # histórico do Gradio (messages) -> pares (pergunta, resposta) do pipeline
     pares = []
     pergunta_anterior = None
@@ -170,15 +177,18 @@ def responder(mensagem, historico_ui):
 
     def trabalhar():
         try:
-            resultado = gerar_codigo(
-                mensagem, _llm, _headers_db, _examples_db,
-                _whitelist, _headers_whitelist, _system_base,
-                _class_header_index, _collisions, _wiki_db,
-                _methods_whitelist, _class_methods_index,
-                _renames, _legacy_classes,
-                historico=pares,
-                on_evento=lambda tipo, texto: fila.put((tipo, texto)),
-            )
+            if usar_agente:
+                resultado = gerar_codigo_agente(
+                    mensagem, _ctx,
+                    historico=pares,
+                    on_evento=lambda tipo, texto: fila.put((tipo, texto)),
+                )
+            else:
+                resultado = gerar_codigo(
+                    mensagem, _ctx,
+                    historico=pares,
+                    on_evento=lambda tipo, texto: fila.put((tipo, texto)),
+                )
             resultado_final.update(resultado)
         except Exception as e:
             fila.put(("erro", f"{type(e).__name__}: {e}"))
@@ -189,7 +199,7 @@ def responder(mensagem, historico_ui):
 
     texto = ""
     status = ""
-    yield "🔎 _Buscando documentação no NeoPZ..._"
+    yield "🔎 _Searching the NeoPZ documentation..._"
     while True:
         item = fila.get()
         if item is None:
@@ -197,8 +207,8 @@ def responder(mensagem, historico_ui):
         tipo, conteudo = item
         if tipo == "tentativa":
             texto = ""  # nova tentativa recomeça o texto
-            status = "" if conteudo == "1" else f"🔁 _Tentativa {conteudo} (corrigindo problemas da anterior)..._"
-            yield status or "✍️ _Gerando..._"
+            status = "" if conteudo == "1" else f"🔁 _Attempt {conteudo} (fixing problems from the previous one)..._"
+            yield status or "✍️ _Generating..._"
         elif tipo == "token":
             texto += conteudo
             yield (status + "\n\n" if status else "") + texto
@@ -206,38 +216,57 @@ def responder(mensagem, historico_ui):
             status = f"_{conteudo}_"
             yield status + "\n\n" + texto
         elif tipo == "erro":
-            yield f"⚠️ Erro interno: {conteudo}"
+            yield f"⚠️ Internal error: {conteudo}"
             return
 
     if resultado_final:
         _registrar_interacao(mensagem, resultado_final)
-        yield resultado_final["resposta"] + _rodape(resultado_final)
+        cmake = resultado_final.get("cmake") if resultado_final["valido"] else ""
+        yield (resultado_final["resposta"] + (f"\n\n{cmake}" if cmake else "")
+               + _rodape(resultado_final))
 
 
 # ── App ────────────────────────────────────────────────────────────────────────
 
+_theme = gr.themes.Soft(
+    primary_hue="indigo",
+    secondary_hue="slate",
+    neutral_hue="slate",
+)
+
 demo = gr.ChatInterface(
     responder,
-    title="🤖 Assistente LabMeC — NeoPZ",
+    title="🤖 LabMeC Assistant — NeoPZ",
+    chatbot=gr.Chatbot(
+        render_markdown=True,
+        avatar_images=[None, "🤖"],
+        height=600,
+    ),
+    textbox=gr.Textbox(
+        placeholder="E.g.: How do I create a 2D mesh with TPZGeoMeshTools?",
+        container=False,
+        scale=7,
+    ),
+    fill_height=True,
     description=(
-        "Assistente de código para a biblioteca **NeoPZ**, com validação "
-        "anti-alucinação: classes, headers e métodos são conferidos contra o "
-        "código-fonte real. O rodapé de cada resposta mostra o resultado da "
-        "validação e as fontes usadas. *Semântica e assinaturas não são "
-        "checadas — revise o código antes de usar.*"
+        "Code assistant for the **NeoPZ** library, with strict validation: "
+        "classes, headers, methods, number of arguments and semantic rules are "
+        "checked against the real source code, and the code also goes through "
+        "the g++ compiler. The footer shows the detailed validation result."
     ),
     examples=[
-        "Crie uma malha geométrica 2D usando TPZGeoMeshTools e depois uma malha computacional com TPZCompMesh para resolver um problema de Poisson. Mostre o código completo com todos os includes necessários.",
-        "Escreva um código completo em C++ com NeoPZ para resolver um problema de elasticidade linear 2D, com todos os includes necessários.",
-        "Escreva um código completo em C++ com NeoPZ para resolver um problema de Darcy 2D na formulação mista (fluxo e pressão), com todos os includes necessários.",
-        "O que é a classe TPZGeoMesh e para que ela serve?",
+        "Create a 2D geometric mesh using TPZGeoMeshTools and then a computational mesh with TPZCompMesh to solve a Poisson problem. Show the complete code with all the necessary includes.",
+        "Write complete C++ code with NeoPZ to solve a 2D linear elasticity problem, with all the necessary includes.",
+        "Write complete C++ code with NeoPZ to solve a 2D Darcy problem in the mixed formulation (flux and pressure), with all the necessary includes.",
+        "What is the TPZGeoMesh class and what is it for?",
+    ],
+    additional_inputs=[
+        gr.Checkbox(label="Use Autonomous Agent (the LLM searches and compiles the code on its own before answering; requires Gemini — with the local model the standard pipeline is used)", value=False)
     ],
 )
 
-# Habilita os botões 👍/👎 nas respostas (o listener .like faz o Gradio
-# exibi-los). Precisa ser anexado DENTRO do contexto do Blocks (Gradio 6).
-# Protegido: se a API mudar numa versão futura, o app sobe sem feedback em
-# vez de quebrar.
+# Habilita os botões 👍/👎 nas respostas. Protegido: se a API mudar numa
+# versão futura, o app sobe sem feedback em vez de quebrar.
 try:
     with demo:
         demo.chatbot.like(_registrar_feedback)
@@ -245,4 +274,7 @@ except Exception as _e:
     print(f"⚠️  Botões de feedback indisponíveis nesta versão do Gradio: {_e}")
 
 if __name__ == "__main__":
-    demo.queue(default_concurrency_limit=1).launch(server_name="0.0.0.0", server_port=7860)
+    demo.queue(default_concurrency_limit=1).launch(
+        server_name="0.0.0.0", server_port=7860, theme=_theme,
+    )
+

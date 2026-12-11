@@ -43,14 +43,14 @@ git checkout neopz-develop
 ./setup.sh
 ```
 
-Esse script cria o ambiente virtual Python (`venv/`), instala as bibliotecas
-necessárias e baixa o modelo `qwen2.5-coder:7b` no Ollama.
+Esse script instala o gerenciador de pacotes `uv` (se necessário), cria o ambiente virtual (`.venv`), instala as bibliotecas
+fixadas em `uv.lock` e baixa o modelo `qwen2.5-coder:7b` no Ollama.
 
 ### 4. Indexar o banco de dados
 
 ```bash
-venv/bin/python indexer.py        # indexa headers e exemplos do NeoPZ (~1 min)
-venv/bin/python indexer_wiki.py   # indexa a wiki curada (receitas e conceitos)
+uv run indexer.py        # indexa headers e exemplos do NeoPZ (~1 min)
+uv run indexer_wiki.py   # indexa a wiki curada (receitas e conceitos)
 ```
 
 > Se você recebeu a pasta do projeto **com** `banco_chroma_develop/` já
@@ -61,16 +61,39 @@ venv/bin/python indexer_wiki.py   # indexa a wiki curada (receitas e conceitos)
 **Terminal** (modo direto):
 
 ```bash
-venv/bin/python pipeline.py
+uv run python -m pipeline
 ```
 
 **Interface web**:
 
 ```bash
-caffeinate -i venv/bin/python app.py
+caffeinate -i uv run app.py
 ```
 
 Acesse no navegador: `http://localhost:7860`
+
+### Escolhendo o provedor de LLM (Local, NVIDIA NIM, Gemini ou OpenAI-compatible)
+
+O assistente **mantém o modo 100% local (Ollama) como padrão** sempre que nenhuma chave de API estiver definida. Para acelerar as respostas (~5–15s) e habilitar o **Modo Agente**, você pode usar uma API externa configurando variáveis de ambiente (ou um arquivo `.env` a partir de `.env.example`):
+
+| Modo | Variáveis de ambiente | Observação |
+|---|---|---|
+| **Local (padrão)** | *(nenhuma chave)* ou `USAR_LOCAL=1` | Roda 100% local via Ollama (`qwen2.5-coder:7b`) |
+| **NVIDIA NIM (grátis p/ pesquisa)** | `NVIDIA_API_KEY=nvapi-...` *(opcional: `NVIDIA_MODEL`, `NVIDIA_THINKING=1`)* | Crie a chave em `build.nvidia.com`; padrão: `nvidia/nemotron-3.5-super-vl-120b-a12b` (~10–15s) |
+| **Google Gemini** | `GOOGLE_API_KEY=...` *(opcional: `GEMINI_MODEL`, `ROTEAMENTO_HIBRIDO=0`)* | Usa `ChatGoogleGenerativeAI` |
+| **OpenAI-compatible** *(DeepSeek, OpenRouter, Groq, OpenAI)* | `LLM_API_KEY=...`, `LLM_BASE_URL=...`, `LLM_MODEL=...` | Tem prioridade sobre `NVIDIA_API_KEY` e `GOOGLE_API_KEY` |
+
+Exemplos:
+
+```bash
+# Usando .env (ex.: com NVIDIA_API_KEY)
+uv run --env-file .env app.py
+
+# Forçando o modelo local mesmo com chaves configuradas no ambiente
+USAR_LOCAL=1 uv run app.py
+```
+
+Em caso de erro temporário da API remota (`429`, `502`, `503`, `504`), o pipeline aciona o Ollama local automaticamente como fallback. Com modelos NVIDIA NIM no modo rápido (`NVIDIA_THINKING=0`), a Tentativa 1 roda rápida (~10–15s) e, se houver retry, a Tentativa 2+ ativa automaticamente o raciocínio profundo (`ESCALONAR_THINKING=1`, padrão; defina `ESCALONAR_THINKING=0` para desativar). Opcionalmente, `ESCALONAR_AGENTE=1` aciona o modo Agente caso todas as tentativas do RAG falhem.
 
 ### Entendendo os selos de validação
 
@@ -90,9 +113,9 @@ Toda resposta vem com um selo no rodapé:
 
 | Caminho | O que é |
 |---|---|
-| `pipeline.py` | Pipeline RAG: recuperação → geração → validação → correção → retry |
+| `pipeline/` | Pipeline RAG: recuperação → geração → validação → correção → retry (`__init__.py`), modo agente (`agent.py`, `agent_tools.py`), compilação, regras semânticas (`rules/semantic.yaml`) |
 | `app.py` | Interface web (Gradio) |
-| `cpp_parser.py` | Parser heurístico dos headers C++ (whitelists, chunks) |
+| `pipeline/cpp_parser.py` | Parser heurístico dos headers C++ (whitelists, chunks) |
 | `indexer.py` / `indexer_wiki.py` | Indexação (código NeoPZ / wiki curada) |
 | `renames.json` | Mapa curado classe antiga → atual (editável à mão) |
 | `wiki_neopz/` | Wiki curada (receitas, catálogo de materiais, conceitos) |
@@ -100,7 +123,7 @@ Toda resposta vem com um selo no rodapé:
 | `header_index/` | Tabela determinística para o corretor automático de `#include` |
 | `banco_chroma_develop/` | Índice vetorial + whitelists (gerado; fora do git) |
 | `base_de_dados/neopz/` | Código do NeoPZ (submodule pinado em `852a5116c`) |
-| `eval_benchmark.py` | Benchmark automático de qualidade (6 perguntas, 35 checks) |
+| `evals/` | Benchmarks e diagnósticos (`eval_benchmark.py`, `eval_diagnostico_amplo.py`, `compare_agente_rag.py`, testes de prosa e snippets) |
 | `logs/` | Logs de interações e resultados de benchmark |
 | `tests/` | Testes de regressão (`python3 -m unittest discover -s tests`) |
 
@@ -120,7 +143,7 @@ está organizada em 3 categorias:
 1. Escreva o `.cpp` em `reference_solutions/task_XX/`
 2. **Compile e execute** contra o NeoPZ (ver seção abaixo)
 3. Espelhe como `.md` em `wiki_neopz/wiki/flows/`
-4. Rode `venv/bin/python indexer_wiki.py`
+4. Rode `uv run indexer_wiki.py`
 
 ### Como adicionar uma renomeação de classe
 
@@ -132,10 +155,35 @@ na whitelist.
 Antes e depois de mudar prompt, receitas ou índice, rode:
 
 ```bash
-venv/bin/python eval_benchmark.py    # benchmark de código (~10 min)
+uv run evals/eval_benchmark.py                        # 18 casos padrão, pipeline RAG
+uv run evals/eval_benchmark.py --agente               # mesmos casos, modo agente
+uv run evals/eval_benchmark.py --grupo sem_receita    # só os casos sem receita
+uv run evals/eval_benchmark.py --grupo sondagem       # 11 casos difíceis de generalização
+uv run evals/eval_benchmark.py --casos snippet_vtk    # casos específicos
+uv run evals/eval_benchmark.py --executar             # também executa os programas completos
+uv run evals/eval_diagnostico_amplo.py --executar     # bateria ampla de 60 casos (10 categorias)
 ```
 
-Acusa regressão silenciosa se a nota cair.
+Acusa regressão silenciosa se a nota cair. O placar sai separado em dois
+grupos: **com receita** (Poisson, elasticidade e Darcy 2D, que têm receita
+quase idêntica em `wiki/flows/` e medem se o modelo segue a receita) e **sem
+receita** (3D, refinamento, H(div), snippets e perguntas conceituais, que
+medem generalização). Cada rodada vai para `logs/eval_<data>.json` (ou
+`logs/eval_agente_<data>.json`), com as respostas completas.
+
+Se você mexeu só em código determinístico (corretores, validação, regras
+semânticas, selo do rodapé), rode com o **cache do LLM** para não gastar a
+cota do Gemini nem esperar o modelo local:
+
+```bash
+LLM_CACHE=1 uv run evals/eval_benchmark.py
+```
+
+As respostas ficam em `.cache/llm_cache.sqlite`, indexadas pelo prompt exato e
+pelo modelo: mudou prompt, índice, receitas ou modelo, a chamada vai ao LLM de
+verdade. Para começar do zero, apague esse arquivo. O cache é **só para
+desenvolvimento**: não ligue no `app.py`, ou os alunos receberiam sempre a
+mesma resposta (inclusive uma ruim) para a mesma pergunta.
 
 ## Compilando as receitas (verificação)
 
@@ -165,13 +213,38 @@ export NEOPZ_CXX=/caminho/do/compilador
 Sem NeoPZ instalado, a checagem fica desligada em silêncio: o selo volta a
 ser `✅ Nomes verificados`. **Falta de compilador nunca reprova uma resposta.**
 
+### Execução do programa gerado (opcional)
+
+Com `EXECUTAR_CODIGO=1`, quando a resposta é um programa completo (um único
+bloco com `main`) e compila, o pipeline também o **linka contra a `libpz` e
+executa** numa pasta temporária, com timeout. O rodapé mostra `▶️ Executed`
+(com os arquivos gravados, ex.: o `.vtk`). Se o programa quebrar (crash,
+código de saída ≠ 0, timeout), a resposta é reprovada e o modelo recebe uma
+nova tentativa com a saída do programa e, quando o NeoPZ para num
+`DebugStop()`, o trecho do código-fonte do NeoPZ onde a checagem falhou.
+
+Mesmo com código de saída 0, o resultado passa por checagens de bom senso no
+`.vtk`: arquivo pedido e não gravado, malha com 0 pontos, valores NaN/Inf e
+campo zerado enquanto outro não está (ex.: `TPZElasticity2D(id)` +
+`SetElasticity` grava `SigmaX`/`SigmaY` zerados com deslocamento não nulo).
+Isso não verifica se o resultado está *certo*, só se é coerente.
+
+```bash
+EXECUTAR_CODIGO=1 caffeinate -i uv run app.py
+```
+
+Fica **desligado por padrão**: liga a execução de código gerado pelo modelo
+na máquina do servidor. Respostas com programa completo também trazem um
+`CMakeLists.txt` pronto (`find_package(NeoPZ)` + `NeoPZ::pz`) para o aluno
+compilar na própria máquina.
+
 ## Solução de problemas
 
 | Problema | Solução |
 |---|---|
 | "Connection refused" / resposta não sai | O Ollama não está rodando: abra o app ou `ollama serve` |
-| `whitelist.txt não encontrada` | Rode `venv/bin/python indexer.py` |
-| Wiki não usada nas respostas | Rode `venv/bin/python indexer_wiki.py` |
+| `whitelist.txt não encontrada` | Rode `uv run indexer.py` |
+| Wiki não usada nas respostas | Rode `uv run indexer_wiki.py` |
 | Respostas ignorando instruções | Confira o aviso de "Prompt grande" no terminal |
 | Respostas muito lentas | Feche aplicativos pesados para liberar RAM (ver Monitor de Atividade) |
 | Segundo usuário "travado" na web | É a fila: uma geração por vez |

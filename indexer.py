@@ -9,17 +9,14 @@ Diferenças em relação ao indexer anterior:
             + reindexação limpa (remove coleção antiga — sem duplicatas)
             + parse único dos headers (whitelists e índices derivados dele)
 """
-import re
+import sys
 from pathlib import Path
 from tqdm import tqdm
 
 from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter, Language
 
-try:
-    from langchain_huggingface import HuggingFaceEmbeddings
-except ImportError:
-    from langchain_community.embeddings import HuggingFaceEmbeddings
+from pipeline.config import HuggingFaceEmbeddings
 
 try:
     from langchain_chroma import Chroma
@@ -28,13 +25,18 @@ except ImportError:
 
 import json
 
-from cpp_parser import (
+from pipeline.cpp_parser import (
     DIRS_LEGADO,
     extract_classes_from_header,
     build_tiered_class_whitelist,
     build_header_whitelist,
     build_method_whitelist_from_chunks,
     build_class_methods_index_from_chunks,
+    build_enum_values_index,
+    build_class_namespace_index,
+    clean_cpp_example,
+    reattach_orphan_signatures,
+    filter_cpp_example_chunk,
 )
 
 # ── Configurações ──────────────────────────────────────────────────────────────
@@ -45,6 +47,8 @@ LEGACY_CLASSES_FILE     = INDEX_DIR / "legacy_classes.txt"
 HEADERS_WHITELIST_FILE  = INDEX_DIR / "headers_whitelist.txt"
 METHODS_WHITELIST_FILE  = INDEX_DIR / "methods_whitelist.txt"
 CLASS_METHODS_INDEX_FILE = INDEX_DIR / "class_methods_index.json"
+ENUM_VALUES_INDEX_FILE  = INDEX_DIR / "enum_values_index.json"
+CLASS_NAMESPACE_INDEX_FILE = INDEX_DIR / "class_namespace_index.json"
 EMBED_MODEL            = "BAAI/bge-base-en-v1.5"
 
 # Nomes das coleções no ChromaDB (não mudar depois de indexado)
@@ -127,6 +131,18 @@ def _indexar_headers(embeddings, chunks_por_arquivo: dict):
             try:
                 raw = h_file.read_text(encoding='utf-8', errors='replace')
                 if raw.strip():
+                    # Ignorar arquivos dominados por boilerplate de licença
+                    if "This file is part of the PZ environment" in raw or "Universidade Estadual de Campinas" in raw:
+                        if len(raw.strip()) < 1000:
+                            continue
+                    # Ignorar se o header for apenas includes e pragmas
+                    linhas_uteis = [l for l in raw.splitlines() if l.strip() and not l.strip().startswith('#include') and not l.strip().startswith('#pragma')]
+                    if len('\n'.join(linhas_uteis).strip()) < 50:
+                        continue
+                    # Evita chunks de header sem definicao de classe/struct (alertados pelo health_check)
+                    if "class " not in raw and "struct " not in raw:
+                        continue
+                        
                     documents.append(Document(
                         page_content=raw[:2000],
                         metadata={"source": str(h_file), "tipo": "header", "classe": ""}
@@ -142,7 +158,7 @@ def _indexar_headers(embeddings, chunks_por_arquivo: dict):
                     "source":  chunk.file_path,
                     "tipo":    "class_header",
                     "classe":  chunk.class_name,
-                    "metodos": ", ".join(chunk.methods[:8]),
+                    "metodos": ", ".join(m["name"] if isinstance(m, dict) else m for m in chunk.methods[:8]),
                 }
             ))
 
@@ -181,10 +197,10 @@ def _indexar_exemplos(embeddings):
           f" ({len(todos_cpp) - len(cpp_files)} do legado excluídos)")
 
     # Separadores que fazem sentido em C++ (evita cortar dentro de funções)
-    splitter = RecursiveCharacterTextSplitter(
+    splitter = RecursiveCharacterTextSplitter.from_language(
+        language=Language.CPP,
         chunk_size=EXAMPLE_CHUNK_SIZE,
         chunk_overlap=CHUNK_OVERLAP,
-        separators=["\n\n", "\nint ", "\nvoid ", "\nbool ", "\nTPZ", "\n{", "\n}", "\n", " "],
     )
 
     documents = []
@@ -194,14 +210,20 @@ def _indexar_exemplos(embeddings):
         except Exception:
             continue
 
-        for chunk in splitter.split_text(content):
-            # Registra quais classes TPZ aparecem nesse trecho (ajuda no retrieval)
-            tpz_classes = ", ".join(set(re.findall(r'\bTPZ[A-Z]\w+', chunk)))
+        cleaned = clean_cpp_example(content)
+        if not cleaned:
+            continue
+        raw_chunks = reattach_orphan_signatures(splitter.split_text(cleaned))
+        for chunk in raw_chunks:
+            aprovado, tpz_classes = filter_cpp_example_chunk(chunk)
+            if not aprovado:
+                continue
+
             documents.append(Document(
                 page_content=chunk,
                 metadata={
-                    "source":        str(cpp_file),
-                    "tipo":          "exemplo",
+                    "source":         str(cpp_file),
+                    "tipo":           "exemplo",
                     "classes_usadas": tpz_classes,
                 }
             ))
@@ -285,6 +307,36 @@ def _gerar_whitelist(chunks_por_arquivo: dict):
         )
         print(f"  ✅ {len(class_methods)} classes mapeadas em class_methods_index.json")
 
+    _gerar_indice_enums()
+    _gerar_indice_namespaces()
+
+
+def _gerar_indice_namespaces():
+    namespaces = build_class_namespace_index(BASE_DIR)
+    if not namespaces:
+        print("  ⚠️  Índice classe→namespace vazio.")
+        return
+    INDEX_DIR.mkdir(parents=True, exist_ok=True)
+    CLASS_NAMESPACE_INDEX_FILE.write_text(
+        json.dumps(namespaces, indent=2, sort_keys=True, ensure_ascii=False), encoding='utf-8')
+    por_ns = {}
+    for ns in namespaces.values():
+        por_ns[ns] = por_ns.get(ns, 0) + 1
+    print(f"  ✅ {len(namespaces)} classes em {len(por_ns)} namespaces "
+          f"({', '.join(f'{n}: {c}' for n, c in sorted(por_ns.items()))}) "
+          "em class_namespace_index.json")
+
+
+def _gerar_indice_enums():
+    enums = build_enum_values_index(BASE_DIR)
+    if not enums:
+        print("  ⚠️  Índice de enums vazio.")
+        return
+    INDEX_DIR.mkdir(parents=True, exist_ok=True)
+    ENUM_VALUES_INDEX_FILE.write_text(
+        json.dumps(enums, indent=2, sort_keys=True, ensure_ascii=False), encoding='utf-8')
+    print(f"  ✅ {len(enums)} enums mapeados em enum_values_index.json")
+
 
 def main():
     print("=" * 55)
@@ -298,6 +350,14 @@ def main():
 
     INDEX_DIR.mkdir(parents=True, exist_ok=True)
 
+    if "--so-enums" in sys.argv:
+        _gerar_indice_enums()
+        return
+
+    if "--so-namespaces" in sys.argv:
+        _gerar_indice_namespaces()
+        return
+
     chunks_por_arquivo = _parsear_headers()
     _gerar_whitelist(chunks_por_arquivo)
     embeddings = _carregar_embeddings()
@@ -309,6 +369,20 @@ def main():
     print(f"  Índice salvo em: {INDEX_DIR}")
     print("=" * 55)
 
+
+    from pipeline import run_health_check
+    from pathlib import Path
+    
+    anomalies = run_health_check(
+        embeddings=embeddings,
+        index_dir=INDEX_DIR,
+        log_dir=Path("logs")
+    )
+    if anomalies:
+        print(f"\n⚠️  Aviso: O Health Check detectou {len(anomalies)} chunks ineficientes/lixo no banco vetorial.")
+        print("   Verifique o relatório detalhado em: logs/chroma_health.json")
+    else:
+        print("\n✅ Saúde do banco de dados vetorial aprovada! Nenhum lixo detectado.")
 
 if __name__ == "__main__":
     main()

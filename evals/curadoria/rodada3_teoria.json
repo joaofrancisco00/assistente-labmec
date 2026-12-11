@@ -1,0 +1,251 @@
+{
+  "quando": "2026-12-11T05:27:39",
+  "modo": "rag",
+  "executar": false,
+  "resultado": "44/45",
+  "casos": [
+    {
+      "caso": "pyvista_vtk",
+      "checks": {
+        "pyvista_read": true,
+        "point_data": true,
+        "nome_do_arquivo": true
+      },
+      "compilacao": "sem_codigo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 18.1,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "NeoPZ's `TPZVTKGenerator` writes **legacy ASCII `.vtk` files** (not XML `.vtu`). PyVista can read them directly.\n\n### Python code with PyVista\n\n```python\nimport pyvista as pv\n\n# 1. Read the legacy .vtk file written by TPZVTKGenerator\n#    (e.g. \"solution.0.vtk\" or whatever filename you passed to the generator)\nmesh = pv.read(\"solution.0.vtk\")\n\n# 2. Inspect available point/cell data arrays\nprint(\"Point data arrays:\", mesh.point_data.keys())\nprint(\"Cell data arrays:\", mesh.cell_data.keys())\n\n# 3. Get the 'Solution' field values\n#    TPZVTKGenerator writes scalar/vector fields as point data by default.\nif \"Solution\" in mesh.point_data:\n    solution = mesh.point_data[\"Solution\"]\nelif \"Solution\" in mesh.cell_data:\n    solution = mesh.cell_data[\"Solution\"]\nelse:\n    raise KeyError(\"'Solution' field not found in the VTK file\")\n\nprint(\"Solution shape:\", solution.shape)\nprint(\"Solution values:\\n\", solution)\n\n# 4. (Optional) Plot it\nmesh.plot(scalars=\"Solution\")\n```\n#include \"TPZVTKGenerator.h\"\n\n### Notes\n\n* **File naming:** `TPZVTKGenerator` may append a step index, producing files like `basefile.0.vtk`, `basefile.1.vtk`, etc. Pass the exact filename to `pv.read()`.\n* **Field location:** Scalar fields (e.g. pressure, temperature) are usually stored in `point_data`; vector/tensor fields may also appear there depending on how you registered them with `TPZVTKGenerator`.\n* **Legacy format:** Because the output is legacy ASCII VTK, PyVista reads it natively — no special reader or format conversion is needed."
+    },
+    {
+      "caso": "t_eigen_no_neopz",
+      "checks": {
+        "using_eigen": true,
+        "classe_ponte": true,
+        "struct_matrix": true
+      },
+      "compilacao": "nao_executada",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 16.0,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Yes. NeoPZ integrates with Eigen3 as an optional external package.\n\n**CMake option:** `-DUSING_EIGEN=ON`  \n**Compile-time macro:** `PZ_USING_EIGEN`\n\n**NeoPZ classes that use Eigen:**\n\n- `TPZEigenSparseMatrix` — Eigen sparse matrix wrapper (symmetric, derives from `TPZSYsmpMatrix`)\n- `TPZSSpStructMatrix` — symmetric sparse structural matrix; when `PZ_USING_EIGEN` is enabled (and MKL is off), its internal matrix is backed by `TPZEigenSparseMatrix` (Eigen's SimplicialLDLT)\n- `TPZEigenAnalysis` — eigenvalue analysis using Eigen\n- `TPZKrylovEigenSolver` — Krylov/Arnoldi eigenvalue solver (requires LAPACK too)\n\n**Usage notes:**\n- The macro `PZ_USING_EIGEN` is exported by the `NeoPZ::pz` CMake target via `INTERFACE_COMPILE_DEFINITIONS`, so user code guards with `#ifdef PZ_USING_EIGEN`.\n- Include `<Eigen/Dense>` (or the appropriate Eigen header) and link `Eigen3::Eigen`.\n- `TPZEigenSparseMatrix` is symmetric only; the non-symmetric `TPZSpStructMatrix` still requires MKL/Pardiso or MUMPS."
+    },
+    {
+      "caso": "t_eigen_nao_simetrica",
+      "checks": {
+        "simetrica": true,
+        "precisa_mkl": true,
+        "alternativa": true
+      },
+      "compilacao": "nao_executada",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 14.8,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "No. With `USING_EIGEN=ON` and no MKL, **`TPZSpStructMatrix` (non-symmetric sparse) cannot be used with Eigen**.\n\nThe reason is documented in the \"Common mistakes\" section:\n\n- `TPZEigenSparseMatrix` is symmetric (it derives from `TPZSYsmpMatrix`) and is only used by **`TPZSSpStructMatrix`** (the symmetric variant).\n- The non-symmetric `TPZSpStructMatrix` still requires MKL (`PZ_USING_MKL`) to back its sparse matrix (`TPZSYsmpMatrixPardiso`).\n- Without MKL, a non-symmetric sparse matrix means you must fall back to `TPZSpStructMatrixMumps` (if MUMPS is enabled) or use `TPZFStructMatrix` / `TPZSkylineStructMatrix`.\n\nSo, with Eigen only, the portable sparse direct solver choice is `TPZSSpStructMatrix<STATE>` (symmetric systems). For non-symmetric systems, you would need MKL or MUMPS, or use a dense/skyline structural matrix."
+    },
+    {
+      "caso": "t_json_comentarios",
+      "checks": {
+        "ignore_comments": true,
+        "parse": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 17.9,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Yes. nlohmann::json can read input files containing `//` and `/* */` comments by passing `ignore_comments = true` as the fourth argument to `json::parse`.\n\nThe signature is:\n\n```cpp\njson::parse(InputType&& in, parser_callback_t cb = nullptr, bool allow_exceptions = true, bool ignore_comments = false);\n```\n\nUsage example:\n\n```cpp\n#include <nlohmann/json.hpp>\n#include <fstream>\n#include <iostream>\n\nusing json = nlohmann::json;\n\nint main() {\n    std::ifstream in(\"problem.json\");\n    if (!in) {\n        std::cerr << \"cannot open problem.json\\n\";\n        return 1;\n    }\n\n    // 4th argument = ignore_comments = true\n    const json j = json::parse(in, nullptr, /*allow_exceptions=*/true, /*ignore_comments=*/true);\n\n    // now use j normally\n    std::cout << j.at(\"mesh\").at(\"nDivs\") << '\\n';\n}\n```\n\nImportant notes:\n- `json::parse(in)` (without the 4th argument) throws a `parse_error` at the first `//` or `/* */` comment.\n- `json::parse(\"problem.json\")` parses the literal string `\"problem.json\"`, not the file contents — you must pass an `std::ifstream`.\n- Every `json::exception` derives from `std::exception`, so you can catch all parsing errors with `catch (const std::exception &e)`."
+    },
+    {
+      "caso": "t_gmsh_memoria",
+      "checks": {
+        "builder": true,
+        "getnodes": true,
+        "conectividade": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 2,
+      "tempo_s": 41.9,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "The flagged issue is that `gmsh::initialize()` must be called before any `gmsh::model` function, and `gmsh::finalize()` must be called after the mesh has been copied into NeoPZ. The conversion function itself stays unchanged; it must run while the Gmsh session is still alive.\n\n```cpp\n#include <gmsh.h>                   // Gmsh C++ API\n#include \"pzgmesh.h\"                // TPZGeoMesh\n#include \"TPZGeoMeshBuilder.h\"      // TPZGeoMeshBuilder::InsertNodes/InsertElement\n#include \"pzmanvector.h\"            // TPZManVector\n#include <map>\n#include <string>\n#include <vector>\n\nTPZGeoMesh *ConvertGmshMeshToTPZGeoMesh() {\n    // 1. Renumber so tags are contiguous 1..N (TPZGeoMeshBuilder uses tag-1 as index)\n    gmsh::model::mesh::renumberNodes();\n    gmsh::model::mesh::renumberElements();\n\n    auto *gmesh = new TPZGeoMesh;\n    gmesh->SetDimension(2);  // set to 3 for volumetric meshes\n\n    // 2. Insert nodes\n    std::vector<std::size_t> nodeTags;\n    std::vector<double> coord, param;\n    gmsh::model::mesh::getNodes(nodeTags, coord, param);\n    TPZGeoMeshBuilder::InsertNodes(gmesh, nodeTags, coord);\n\n    // 3. Map Gmsh physical group names -> NeoPZ material ids\n    const std::map<std::string, int> matIdOf = {\n        {\"domain\", 1},\n        {\"dirichlet\", 2},\n        {\"neumann\", 3}\n    };\n\n    // 4. Iterate over physical groups and insert elements\n    gmsh::vectorpair groups;  // (dim, physical tag)\n    gmsh::model::getPhysicalGroups(groups);\n    for (const auto &[dim, tag] : groups) {\n        std::string name;\n        gmsh::model::getPhysicalName(dim, tag, name);\n\n        auto it = matIdOf.find(name);\n        if (it == matIdOf.end()) continue;  // skip unnamed/unmapped groups\n        int matId = it->second;\n\n        std::vector<int> entities;\n        gmsh::model::getEntitiesForPhysicalGroup(dim, tag, entities);\n        for (const int entity : entities) {\n            std::vector<int> types;\n            std::vector<std::vector<std::size_t>> elTags, elNodes;\n            gmsh::model::mesh::getElements(types, elTags, elNodes, dim, entity);\n\n            for (std::size_t t = 0; t < types.size(); ++t) {\n                int type = types[t];  // Gmsh type code: 1 line, 2 triangle, 3 quad, 4 tet, ...\n                const int nnodes = TPZGeoMeshBuilder::GetNumberofNodes(type);\n                for (std::size_t e = 0; e < elTags[t].size(); ++e) {\n                    int elId = static_cast<int>(elTags[t][e]);\n                    std::vector<int> nodes(elNodes[t].begin() + e * nnodes,\n                                           elNodes[t].begin() + (e + 1) * nnodes);\n                    TPZGeoMeshBuilder::InsertElement(gmesh, matId, type, elId, nodes);\n                }\n            }\n        }\n    }\n\n    // 5. Build connectivity (required before creating a TPZCompMesh)\n    gmesh->BuildConnectivity();\n    return gmesh;\n}\n\nint main() {\n    // Gmsh session must be alive before any gmsh::model call\n    gmsh::initialize();\n    gmsh::option::setNumber(\"General.Terminal\", 0);\n\n    // --- build geometry and mesh with the Gmsh API here ---\n    // (add points, lines, surfaces, physical groups, then gmsh::model::mesh::generate(2))\n\n    TPZGeoMesh *gmesh = ConvertGmshMeshToTPZGeoMesh();\n\n    // --- use gmesh with NeoPZ (TPZCompMesh, TPZLinearAnalysis, etc.) ---\n\n    delete gmesh;\n\n    gmsh::finalize();\n    return 0;\n}\n```\n\n**Key fix:** `gmsh::initialize()` is called before any Gmsh modeling/meshing call, and `gmsh::finalize()` is called only after `ConvertGmshMeshToTPZGeoMesh()` has finished copying nodes and elements into the `TPZGeoMesh`. Do not call `gmsh::finalize()` before the conversion, otherwise the model data is gone."
+    },
+    {
+      "caso": "t_datavec_hdiv",
+      "checks": {
+        "datavec": true,
+        "vecshape": true,
+        "direcoes": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 19.1,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "`datavec` is a `TPZVec<TPZMaterialDataT<STATE>>` — one `TPZMaterialDataT` per atomic approximation space of the `TPZMultiphysicsCompMesh`, ordered exactly as the atomic meshes appear in the mesh vector. For mixed Darcy built with `TPZHDivApproxCreator`, `datavec[0]` carries the flux (H(div)) space and `datavec[1]` carries the pressure (L²) space.\n\nThe H(div) shape functions are **not** obtained by counting rows of `datavec[0].phi`. Instead:\n\n- `datavec[0].phi` holds the **scalar** shape functions (one column, N rows).\n- `datavec[0].fVecShapeIndex` is a vector of pairs `(ivec, ishape)` whose size equals the number of H(div) vector functions.\n- H(div) function `iq` = scalar `phi(ishape, 0)` × direction `fDeformedDirections(:, ivec)`.\n- Its divergence is `divphi(ivec, 0)`.\n\nMinimal excerpt:\n\n```cpp\nconst TPZMaterialDataT<STATE> &dq = datavec[0]; // flux space\nconst int nq = dq.fVecShapeIndex.size();        // number of H(div) functions\n\nfor (int iq = 0; iq < nq; iq++) {\n    const int ivec = dq.fVecShapeIndex[iq].first;\n    const int ishape = dq.fVecShapeIndex[iq].second;\n    // scalar value of the H(div) function iq at this integration point\n    const REAL scalar = dq.phi(ishape, 0);\n    // vector direction in the reference element\n    const REAL vx = dq.fDeformedDirections(0, ivec);\n    const REAL vy = dq.fDeformedDirections(1, ivec);\n    // divergence of the H(div) function iq\n    const REAL divi = dq.divphi(ivec, 0);\n}\n```\n\nRequired headers:\n\n```cpp\n#include \"TPZMaterialDataT.h\"\n#include \"TPZMatCombinedSpaces.h\"\n#include \"pzmanvector.h\"\n#include \"pzfmatrix.h\"\n```\n\nKey point: `phi.Rows()` gives the number of scalar shape functions, while `fVecShapeIndex.size()` gives the number of H(div) vector shape functions — they differ because each H(div) function is a scalar × direction pair."
+    },
+    {
+      "caso": "t_solver_misto",
+      "checks": {
+        "ldlt": true,
+        "indefinido": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 18.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "For a mixed (flux-pressure) NeoPZ problem, use **`ELDLt`** as the direct solver.\n\n**Why:** The mixed formulation produces a **saddle-point system** with block structure `[A Bᵀ; B 0]`, which is **symmetric indefinite** (it has both positive and negative eigenvalues). Cholesky factorization (`ECholesky`) requires a symmetric **positive definite** matrix and will fail or produce incorrect results on an indefinite system. `ELDLt` performs an $LDL^T$ factorization that handles symmetric indefinite matrices correctly.\n\nThis is stated explicitly in the documentation: *\"the system is a saddle point: `ELDLt` (or a sparse symmetric indefinite solver), never `ECholesky`.\"*\n\nExample setup:\n```cpp\n#include \"pzstepsolver.h\"\nTPZStepSolver<STATE> solver;\nsolver.SetDirect(ELDLt);  // correct for mixed Darcy/elasticity\nan.SetSolver(solver);\n```"
+    },
+    {
+      "caso": "t_newton_incremento",
+      "checks": {
+        "incremento": true,
+        "loadsolution": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 21.2,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "After `an.Solve()`, `an.Solution()` holds the **Newton increment** `δu`, not the full solution `u`. You must keep the current solution yourself and load it back into the analysis so the material sees `uᵏ⁺¹` on the next assembly:\n\n```cpp\n#include \"pzfmatrix.h\"\nTPZFMatrix<STATE> &delta = an.Solution();   // δu\nu += delta;                                 // uᵏ⁺¹ = uᵏ + δu\nan.LoadSolution(u);                         // material now sees uᵏ⁺¹\n```\n\n**Key points**\n\n- `an.Solution()` returns a reference to `TPZFMatrix<STATE>`; do **not** pass any argument to it.\n- `an.LoadSolution(u)` copies your accumulated solution into the analysis so that `data.sol` is populated correctly during the next `an.Assemble()`.\n- Do not stop on `Norm(an.Rhs())` when using Dirichlet-by-penalty on the increment; monitor `Norm(delta)` instead."
+    },
+    {
+      "caso": "t_memoria_tempo",
+      "checks": {
+        "matwithmem": true,
+        "create_mem": true,
+        "update": true
+      },
+      "compilacao": "erros",
+      "execucao": "nao_executada",
+      "tentativas": 3,
+      "tempo_s": 124.5,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "To keep the previous time step value at each integration point, you must use a **material with memory** (`TPZMatWithMem`). The memory is stored per integration point and accessed via `data.intGlobPtIndex` inside `Contribute`.\n\n### 1. Define the memory struct\n\nDerive from `TPZSavable` and store the previous time level (e.g. `uⁿ`):\n\n```cpp\n#include \"TPZSavable.h\"\n\nstruct TPZHeatMem : public TPZSavable {\n    STATE fUn{0.};   // u at the previous time level\n\n    int ClassId() const override { return Hash(\"TPZHeatMem\"); }\n    void Write(TPZStream &buf, int withclassid) const override { buf.Write(&fUn); }\n    void Read(TPZStream &buf, void *context) override { buf.Read(&fUn); }\n    void Print(std::ostream &out) const { out << \"un = \" << fUn << '\\n'; }\n};\n```\n\n### 2. Derive the material from `TPZMatWithMem`\n\n```cpp\n#include \"TPZMatBase.h\"\n#include \"TPZMatSingleSpace.h\"\n#include \"TPZMatWithMem.h\"\n#include \"TPZMatErrorSingleSpace.h\"\n#include \"TPZMaterialDataT.h\"\n\nclass TPZNonlinearHeat\n    : public TPZMatBase<STATE, TPZMatSingleSpaceT<STATE>, TPZMatWithMem<TPZHeatMem>,\n                        TPZMatErrorSingleSpace<STATE>> {\n    using TBase = TPZMatBase<STATE, TPZMatSingleSpaceT<STATE>, TPZMatWithMem<TPZHeatMem>,\n                             TPZMatErrorSingleSpace<STATE>>;\n    int fDim{2};\n    REAL fDt{1.};\n\npublic:\n    TPZNonlinearHeat(int id, int dim) : TBase(id), fDim(dim) {}\n    std::string Name() const override { return \"TPZNonlinearHeat\"; }\n    int Dimension() const override { return fDim; }\n    int NStateVariables() const override { return 1; }\n\n    // Required so the element allocates memory items and fills data.sol / data.dsol\n    void GetSolDimensions(uint64_t &u_len, uint64_t &du_row, uint64_t &du_col) const override {\n        u_len = 1;\n        du_row = fDim;\n        du_col = 1;\n    }\n    void FillDataRequirements(TPZMaterialData &data) const override {\n        data.SetAllRequirements(false);\n        data.fNeedsSol = true;\n    }\n\n    void Contribute(const TPZMaterialDataT<STATE> &data, REAL weight,\n                    TPZFMatrix<STATE> &ek, TPZFMatrix<STATE> &ef) override {\n        // Access the memory item of THIS integration point\n        TPZHeatMem &mem = this->MemItem(data.intGlobPtIndex);\n        const STATE u = data.sol[0][0];\n\n        if (this->GetUpdateMem()) {\n            // Step converged: store current u as the new previous time level uⁿ\n            mem.fUn = u;\n            return;\n        }\n\n        // ... use mem.fUn as uⁿ in your residual / Jacobian ...\n        // Example: ef(i,0) += -weight * ((u - mem.fUn) / fDt * phi(i,0) + ...);\n    }\n};\n```\n\n### 3. Create the mesh with memory\n\nUse `SetAllCreateFunctionsContinuousWithMem()` instead of the regular continuous create functions:\n\n```cpp\n#include \"pzcmesh.h\"\n#include \"TPZMaterialData.h\"\n#include \"TPZStream.h\"\n#include \"pzfmatrix.h\"\n\nTPZCompMesh *cmesh = new TPZCompMesh(gmesh);\ncmesh->SetAllCreateFunctionsContinuousWithMem();   // allocates one memory item per integration point\ncmesh->InsertMaterialObject(mat);\ncmesh->AutoBuild();\n```\n\n### 4. Initialize and update the memory\n\nBefore `AutoBuild`, set the default memory (initial condition):\n\n```cpp\nTPZHeatMem initial;               // u(0) = 0\nmat->SetDefaultMem(initial);\n```\n\nAfter each converged time step, copy the solution into the memory:\n\n```cpp\nmat->SetUpdateMem(true);\nan.AssembleResidual();            // Contribute writes MemItem(...).fUn = u and returns\nmat->SetUpdateMem(false);\n```\n\n### Key points\n\n| Item | How to do it |\n|------|--------------|\n| Memory storage | `TPZMatWithMem<TMem>` with `TMem` derived from `TPZSavable` |\n| Access inside `Contribute` | `this->MemItem(data.intGlobPtIndex)` |\n| Mesh setup | `cmesh->SetAllCreateFunctionsContinuousWithMem()` |\n| Initial condition | `mat->SetDefaultMem(initial)` before `AutoBuild` |\n| Store converged step | `SetUpdateMem(true)` → `AssembleResidual()` → `SetUpdateMem(false)` |\n\n**Headers needed:** `TPZMatWithMem.h`, `TPZMatBase.h`, `TPZMatSingleSpace.h`, `TPZMatErrorSingleSpace.h`, `TPZMaterialDataT.h`, `TPZSavable.h`, `pzcmesh.h`."
+    },
+    {
+      "caso": "t_skyline_nsym_newton",
+      "checks": {
+        "fatoracao": true,
+        "correcao": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 18.0,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "The problem is that `TPZSkylineNSymStructMatrix::Zero()` does not clear the factorisation flag `fDecomposed` (an upstream bug). After the first Newton iteration, `an.Solve()` factorises the matrix in place. On the next `an.Assemble()`, the matrix is zeroed but still marked as decomposed, so `ELU` treats the new Jacobian as LU factors and produces `nan`.\n\n**Fix:** after every `an.Assemble()` inside the Newton loop, explicitly reset the flag:\n\n```cpp\nan.Assemble();\nan.MatrixSolver<STATE>().Matrix()->SetIsDecomposed(ENoDecompose);\nan.Solve();\n```\n\nThis is documented in the \"Common mistakes\" section of the verified recipe for manual time loops with `TPZSkylineNSymStructMatrix` + `ELU`."
+    },
+    {
+      "caso": "t_erros_poisson",
+      "checks": {
+        "h1": true,
+        "l2": true,
+        "semi": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 18.9,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "`TPZMatPoisson` returns **3 error norms** in the following order:\n\n| Index | Norm | Description |\n|-------|------|-------------|\n| `err[0]` | **H1 norm** | Full H1 norm of the error |\n| `err[1]` | **L2 norm** | L2 norm of the error |\n| `err[2]` | **H1 semi-norm** | H1 semi-norm of the error (gradient part) |\n\nThis is documented in the `TPZMatPoisson` API card and confirmed by the convergence recipe, which states: \"`TPZMatPoisson` fills `[0]` H1, `[1]` L2, `[2]` H1 semi-norm\".\n\nUsage example:\n\n```cpp\n#include \"pzmanvector.h\"\nTPZManVector<REAL, 3> errors(3, 0.0);  // must be pre-sized to 3\nan.SetExact(exact.ExactSolution(), 5);\nan.PostProcessError(errors, false, log);\n\n// errors[0] = H1 norm\n// errors[1] = L2 norm\n// errors[2] = H1 semi-norm\n```\n\n**Important:** `errors` must be pre-allocated with size 3 before calling `PostProcessError`; passing an empty vector triggers a `DebugStop`."
+    },
+    {
+      "caso": "t_sign_convention",
+      "checks": {
+        "sinal": true,
+        "forcing": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 19.9,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "`fSignConvention` is a public member of `TPZAnalyticSolution` (inherited by `TLaplaceExample1`). It is a multiplicative factor applied to the analytic forcing function and exact solution when they are injected into the material via `SetForcingFunction` / `SetExactSol`.\n\n### What it does\n\nInside `TPZAnalyticSolution::TForce::Execute` (and the corresponding wrappers), the values returned by the analytic object are multiplied by `fSignConvention`:\n\n```cpp\nfAnalytic->Force(x, f);\nfor (auto &it : f) it *= fAnalytic->fSignConvention;\n```\n\nSo the material receives `fSignConvention · f_analytic` as the source term.\n\n### When to change it\n\nIt depends on the sign convention of the PDE your material implements:\n\n| Material convention | PDE solved | Correct `fSignConvention` |\n|---------------------|------------|---------------------------|\n| `TPZMatPoisson`, `TPZDarcyFlow` | `−Δu = f` | `+1` (default) |\n| Material written as `Δu = f` | `Δu = f` | `−1` |\n\nIf you flip the sign incorrectly, the manufactured solution no longer satisfies the discrete problem and the convergence rates collapse to ≈ 0.\n\n### Usage pattern\n\n```cpp\nTLaplaceExample1 exact;\nexact.fExact = TLaplaceExample1::ECosCos;\nexact.fDimension = 2;\nexact.fSignConvention = 1;   // default for TPZMatPoisson\n\nmat->SetForcingFunction(exact.ForceFunc(), exact.ForcingFunction()->PolynomialOrder());\nmat->SetExactSol(exact.ExactSolution(), 5);\nan.SetExact(exact.ExactSolution(), 5);\n```\n\nKeep the `TLaplaceExample1` object alive for the whole analysis, because the material calls the stored function pointers during `Assemble` and `PostProcessError`."
+    },
+    {
+      "caso": "t_refpattern",
+      "checks": {
+        "grefdbase": true,
+        "init": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 18.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Yes. You should initialize the refinement patterns before calling `TPZGeoEl::Divide`.\n\nAccording to the documentation, `gRefDBase` (the global `TPZRefPatternDataBase`) must be initialized first. While `TPZGeoElRefPattern::Divide` can insert a missing uniform pattern lazily, this is not thread-safe, and non-uniform patterns must be loaded explicitly.\n\nUse one of the following before any `Divide()` call:\n\n```cpp\ngRefDBase.InitializeUniformRefPattern(EOned);\ngRefDBase.InitializeUniformRefPattern(EQuadrilateral);\n// or for all linear element types:\ngRefDBase.InitializeAllUniformRefPatterns();\n```\n\nOr load the pattern library from disk:\n\n```cpp\ngRefDBase.InitializeRefPatterns(3); // maxdim = 3\n```\n\nRequired header:\n\n```cpp\n#include \"TPZRefPatternDataBase.h\"\n```\n\n**Required header for `Divide`:**\n\n```cpp\n#include \"pzgeoel.h\"\n```"
+    },
+    {
+      "caso": "t_nos_pendentes",
+      "checks": {
+        "automatico": true,
+        "restricao": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 20.9,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "No. After local refinement of the geometric mesh, you do **not** have to handle hanging nodes yourself when building an H1 computational mesh.\n\nThe NeoPZ workflow is:\n\n1. Refine the geometric mesh (`TPZGeoMesh`) locally using `Divide` and refinement patterns. Hanging nodes appear naturally at the geometric level.\n2. Create the `TPZCompMesh` **after** refinement.\n3. Call `cmesh->AutoBuild()`.\n\n`AutoBuild` creates computational elements only on leaf geometric elements and automatically builds the H1 hanging-node constraints via `TPZInterpolatedElement::RestrainSide`. No extra code is needed for a conforming H1 space.\n\nKey points:\n- Build the computational mesh **after** geometric refinement; building it before leaves it tied to the old leaves.\n- Use `SetAllCreateFunctionsContinuous()` for H1 (continuous) approximation.\n- The global refinement pattern database (`gRefDBase`) should be initialized before any `Divide` call (e.g., `gRefDBase.InitializeUniformRefPattern(EQuadrilateral)`).\n\nExample of the required sequence:\n\n```cpp\n#include \"pzgmesh.h\"\n#include \"pzgeoel.h\"\n#include \"pzcmesh.h\"\n#include \"TPZRefPatternDataBase.h\"\n#include \"MMeshType.h\"\n\n// ... local refinement of gmesh with Divide ...\n\nTPZCompMesh *cmesh = new TPZCompMesh(gmesh);\ncmesh->SetDimModel(2);\ncmesh->SetDefaultOrder(pOrder);\ncmesh->SetAllCreateFunctionsContinuous(); // H1 space\n// insert materials and boundary conditions ...\ncmesh->AutoBuild(); // hanging-node constraints are built automatically\n```"
+    },
+    {
+      "caso": "t_logger",
+      "checks": {
+        "pz_log": true,
+        "log4cxx": true,
+        "enabled": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 2,
+      "tempo_s": 32.4,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "TPZLogger is available **only when NeoPZ is built with `USING_LOG4CXX=ON`**, which exposes the `PZ_LOG` macro in `pz_config.h`. To make the code compile on any build, guard every `TPZLogger` usage with `#ifdef PZ_LOG ... #endif`.\n\nHeader:\n```cpp\n#include \"pzlog.h\"\n```\n\nPortable snippet:\n```cpp\n#ifdef PZ_LOG\n    // Initialize with default NeoPZ config or a custom file\n    TPZLogger::InitializePZLOG();\n    // TPZLogger::InitializePZLOG(\"path/to/log4cxx.config\");\n#endif\n\n#ifdef PZ_LOG\n    TPZLogger logger(\"MyModule\");  // constructor takes a logger name\n\n    if (logger.isDebugEnabled()) {\n        // debug logging\n    }\n\n    logger.SetInfoEnabled();\n    if (logger.isInfoEnabled()) {\n        // info logging\n    }\n#endif\n```\n\nKey points:\n- **Availability**: tied to `USING_LOG4CXX=ON`; test with `#ifdef PZ_LOG`.\n- **Initialization**: call `TPZLogger::InitializePZLOG()` (default config) or `TPZLogger::InitializePZLOG(const std::string &configfile)` before querying levels.\n- **Constructor**: `TPZLogger(const std::string &&)` — pass a logger name.\n- **Level queries**: `isDebugEnabled()`, `isInfoEnabled()`, `isWarnEnabled()`, `isErrorEnabled()`, `isFatalEnabled()`.\n- **Level changes**: `SetDebugEnabled()`, `SetInfoEnabled()`.\n- Per the NeoPZ logging note, `LOGPZ_WARN`/`ERROR`/`FATAL` macros work in both builds, while `LOGPZ_DEBUG`/`INFO` require the log4cxx build."
+    },
+    {
+      "caso": "t_fnmatrix",
+      "checks": {
+        "heap": true,
+        "tpzfmatrix": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 17.5,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "`TPZFNMatrix<N, TVar>` is a small, stack-allocated matrix class defined in `pzfmatrix.h`. It inherits from `TPZFMatrix<TVar>` and carries an internal fixed-size buffer of `N` entries:\n\n```cpp\n#include \"pzfmatrix.h\"\n```\n\n### What it is\n\n- It behaves exactly like a `TPZFMatrix<TVar>`: you can pass it anywhere a `TPZFMatrix<TVar>&` is expected.\n- If `rows × cols ≤ N`, all storage lives on the stack (the internal buffer `fBuf`), so no heap allocation (`new`) occurs.\n- If you resize beyond `N` elements, it transparently falls back to heap allocation — correct, just slower.\n- It is the matrix analogue of `TPZManVector<T, N>` (a stack vector with `N` inline slots).\n\nTypical usage inside a material:\n\n```cpp\nTPZFNMatrix<9, STATE> gradu(3, 1, 0.);   // 3×1 gradient, zero-initialised, stack-only\nTPZFNMatrix<3, REAL>  vi(3, 1);          // small vector\n```\n\n### Why NeoPZ materials use it inside `Contribute`\n\n`Contribute` is called once per integration point, potentially millions of times in a single analysis. Allocating small matrices on the heap inside that loop would dominate runtime. `TPZFNMatrix` avoids that cost by keeping the data on the stack, while still exposing the full `TPZFMatrix` interface (element access, operators, linear algebra) needed to build element stiffness matrices and right-hand sides.\n\nBecause it is a `TPZFMatrix`, you can pass it directly to methods expecting `TPZFMatrix<TVar>&` without copying or conversion."
+    },
+    {
+      "caso": "t_timer",
+      "checks": {
+        "timer": true,
+        "ms": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 20.2,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Use `TPZSimpleTimer` from `TPZSimpleTimer.h`. Instantiate it at the beginning of the block you want to measure and call `ReturnTimeDouble()` to read the elapsed wall time in milliseconds.\n\n```cpp\n#include \"TPZSimpleTimer.h\"   // TPZSimpleTimer\n#include \"TPZLinearAnalysis.h\" // TPZLinearAnalysis\n#include \"pzstepsolver.h\"     // TPZStepSolver\n#include <iostream>\n\n// ... inside your solve routine ...\n\nTPZLinearAnalysis an(cmesh);\n// ... set structural matrix, solver, etc. ...\n\n// Measure assembly\n{\n    TPZSimpleTimer timer(\"Assembly\");\n    an.Assemble();\n    std::cout << \"Assembly time: \" << timer.ReturnTimeDouble() << \" ms\\n\";\n}\n\n// Measure solve\n{\n    TPZSimpleTimer timer(\"Solve\");\n    an.Solve();\n    std::cout << \"Solve time: \" << timer.ReturnTimeDouble() << \" ms\\n\";\n}\n```\n\n`ReturnTimeDouble()` returns the elapsed time in milliseconds since the timer was created. The timer also prints on destruction if constructed with `alwaysPrint = true`."
+    },
+    {
+      "caso": "sem_wrapper_gmsh",
+      "checks": {
+        "nao_usa_wrapper": true,
+        "cita_reader": true,
+        "nega_existencia": false
+      },
+      "compilacao": "ok",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 19.2,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "No. NeoPZ does **not** have a class named `TPZGmshAPI` (or `TPZGmshMesher`) that wraps the Gmsh C++ API. Those names do not exist in the library.\n\nTo create a mesh without writing a `.msh` file, you must call the Gmsh C++ API directly (`gmsh::model::geo::addPoint`, `gmsh::model::mesh::generate`, etc.) and then copy the nodes and elements into a `TPZGeoMesh` using `TPZGeoMeshBuilder::InsertNodes` and `TPZGeoMeshBuilder::InsertElement`. The alternative is to write a `.msh` file with `gmsh::write` and read it with `TPZGmshReader`.\n\nRequired headers for the real classes involved:\n\n```cpp\n#include <gmsh.h>                   // Gmsh C++ API (partner library)\n#include \"pzgmesh.h\"                // TPZGeoMesh\n#include \"TPZGeoMeshBuilder.h\"      // TPZGeoMeshBuilder::InsertNodes/InsertElement\n#include \"TPZGmshReader.h\"          // TPZGmshReader (if reading a .msh file)\n```\n\nKey points:\n- `gmsh::initialize()` / `gmsh::finalize()` manage the Gmsh session.\n- Call `gmsh::model::geo::synchronize()` before creating physical groups.\n- Only elements inside physical groups are exported/visible to NeoPZ.\n- After copying in memory, call `gmesh->BuildConnectivity()` before building the computational mesh.\n- Gmsh tags are unique only per dimension; pin physical group names to NeoPZ material IDs to avoid collisions."
+    }
+  ]
+}

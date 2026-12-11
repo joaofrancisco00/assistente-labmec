@@ -114,7 +114,7 @@ class TestCompilacaoDeVerdade(unittest.TestCase):
         # As 4 receitas são o padrão-ouro do projeto: se alguma parar de
         # compilar, a wiki gerada a partir dela ensina código quebrado
         receitas = sorted(RAIZ.glob("reference_solutions/task_*/*.cpp"))
-        self.assertEqual(len(receitas), 4, "esperado 4 receitas em reference_solutions/")
+        self.assertGreaterEqual(len(receitas), 4, "esperado pelo menos 4 receitas em reference_solutions/")
         for cpp in receitas:
             with self.subTest(receita=cpp.name):
                 r = pipeline._compilar_codigo(bloco(cpp.read_text(encoding="utf-8")))
@@ -155,14 +155,92 @@ class TestCompilacaoDeVerdade(unittest.TestCase):
         r = pipeline._compilar_codigo(bloco(codigo))
         self.assertEqual(r["status"], "ok", r["erros"])
 
-    def test_variavel_de_fora_do_recorte_nao_vira_alucinacao(self):
-        # O falso positivo que mataria a ideia: o trecho usa uma variável que
-        # o modelo definiu num bloco anterior da explicação. Não compila, mas
-        # NÃO é alucinação — precisa sair como 'inconclusivo', nunca 'erros'
+    def test_variavel_convencional_ganha_stub_e_compila(self):
+        # O snippet diz "assumindo gmesh = TPZGeoMesh" sem declarar: o stub
+        # `extern` deixa o g++ checar a chamada em vez de tudo virar
+        # artefato do recorte — e a chamada é legítima, então 'ok'
         codigo = '#include "pzgmesh.h"\ngmesh->BuildConnectivity();'
+        r = pipeline._compilar_codigo(bloco(codigo))
+        self.assertEqual(r["status"], "ok", r["erros"])
+
+    def test_stub_an_tem_espaco_entre_tipo_e_nome(self):
+        # Regressão: tipos sem '*' (TPZLinearAnalysis) geravam `extern TPZLinearAnalysisan;`
+        codigo = (
+            '#include "TPZVTKGenerator.h"\n'
+            '#include "TPZLinearAnalysis.h"\n'
+            '#include "pzvec.h"\n'
+            '#include <string>\n'
+            'TPZVec<std::string> fields = {"Solution"};\n'
+            'TPZVTKGenerator vtk(an.Mesh(), fields, "out", 1);\n'
+            'vtk.Do();'
+        )
+        r = pipeline._compilar_codigo(bloco(codigo))
+        self.assertEqual(r["status"], "ok", r["erros"])
+
+    def test_multiplos_blocos_ilustrativos_com_redeclaracao_compilam_isolados(self):
+        # Resposta teórica com 2 mini-exemplos declarando a mesma variável `an`,
+        # com o #include apenas no primeiro bloco.
+        resposta = (
+            "Exemplo 1:\n\n```cpp\n"
+            '#include "TPZLinearAnalysis.h"\n'
+            "TPZLinearAnalysis an(cmesh);\n"
+            "```\n\nExemplo 2:\n\n```cpp\n"
+            "TPZLinearAnalysis an(cmesh);\n"
+            "```\n"
+        )
+        r = pipeline._compilar_codigo(resposta)
+        self.assertEqual(r["status"], "ok", r["erros"])
+
+    def test_variavel_desconhecida_continua_inconclusiva(self):
+        # Nome fora do mapa de stubs convencionais: sem declaração possível,
+        # segue artefato do recorte — 'inconclusivo', nunca 'erros'
+        codigo = '#include "pzgmesh.h"\nmalha->BuildConnectivity();'
         r = pipeline._compilar_codigo(bloco(codigo))
         self.assertEqual(r["status"], "inconclusivo", r["erros"])
         self.assertGreater(r["ignorados"], 0)
+
+    def test_metodo_inventado_em_stub_e_pego(self):
+        # Sem o stub, 'cmesh' não declarado virava artefato e o método
+        # inventado (AddConnect) passava batido como 'inconclusivo'
+        codigo = '#include "pzcmesh.h"\ncmesh->AddConnect(nullptr);'
+        r = pipeline._compilar_codigo(bloco(codigo))
+        self.assertEqual(r["status"], "erros")
+        self.assertTrue(any("AddConnect" in e for e in r["erros"]), r["erros"])
+
+    def test_erro_citando_tipo_tpz_nao_e_artefato(self):
+        # "cannot convert 'int' to 'const TPZMatrixSolver<double>&'" não é
+        # diagnóstico de alucinação nem símbolo não-declarado — antes virava
+        # 'inconclusivo' e o selo saía em cima de código errado
+        codigo = ('#include "pzstepsolver.h"\n'
+                  '#include "TPZLinearAnalysis.h"\n'
+                  'void Configura(TPZLinearAnalysis &an) {\n'
+                  '    TPZStepSolver<STATE> cg;\n'
+                  '    cg.SetCG(10, 1, 1e-8, 0);\n'
+                  '    an.SetSolver(cg);\n'
+                  '}')
+        r = pipeline._compilar_codigo(bloco(codigo))
+        self.assertEqual(r["status"], "erros", r)
+        self.assertTrue(any("TPZMatrixSolver" in e for e in r["erros"]), r["erros"])
+
+    PROGRAMA_SEM_INCLUDE = ('#include "pzgmesh.h"\n'
+                            '#include "TPZAcademicGeoMesh.h"\n'
+                            'int main() {\n'
+                            '    TPZGeoMesh *g = new TPZGeoMesh();\n'
+                            '    auto tipo = MMeshType::EHexahedral;\n'
+                            '    return 0;\n'
+                            '}')
+
+    def test_programa_completo_nao_tem_recorte_para_culpar(self):
+        r = pipeline._compilar_codigo(bloco(self.PROGRAMA_SEM_INCLUDE))
+        self.assertEqual(r["status"], "erros")
+        self.assertTrue(any("MMeshType" in e for e in r["erros"]), r["erros"])
+
+    def test_programa_com_trecho_extra_continua_conservador(self):
+        resposta = (bloco(self.PROGRAMA_SEM_INCLUDE.replace(
+                        "int main", '#include "MMeshType.h"\nint main'))
+                    + "\nAlternatively:\n\n```cpp\ngmesh->BuildConnectivity();\n```\n")
+        r = pipeline._compilar_codigo(resposta)
+        self.assertEqual(r["status"], "inconclusivo", r["erros"])
 
 
 @unittest.skipUnless(pipeline.METHODS_WHITELIST_FILE.exists(),
@@ -176,10 +254,11 @@ class TestContrasteComWhitelist(unittest.TestCase):
         codigo = ('#include "DarcyFlow/TPZDarcyFlow.h"\n'
                   'auto *mat = new TPZDarcyFlow(1, 2);\n'
                   'mat->SetElasticity(2.e3, 0.3);')
-        aprovado_pela_whitelist = pipeline._validar_metodos(
+        aprovado_pela_whitelist, _ = pipeline._validar_metodos(
             codigo,
             pipeline._carregar_methods_whitelist(),
             pipeline._carregar_whitelist(),
+            pipeline._carregar_class_methods_index(),
         )
         self.assertEqual(aprovado_pela_whitelist, [])
         self.assertEqual(pipeline._compilar_codigo(bloco(codigo))["status"], "erros")
