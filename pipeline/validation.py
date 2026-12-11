@@ -20,7 +20,7 @@ _NEGACAO_CLASSE_RE = re.compile(
     r"(?i)\b(?:does\s+not\s+exist|doesn['’]t\s+exist|do\s+not\s+exist|no\s+longer\s+exist|"
     r"was\s+removed|been\s+removed|replaced\s+by|part\s+of\s+the\s+old|legacy\s+api|obsolete|deprecated|"
     r"not\s+(?:exist|a\s+real|a\s+valid|present|available|found|part\s+of|in\s+neopz)|"
-    r"no\s+(?:such\s+)?(?:class|material|header)|"
+    r"no\s+(?:such\s+)?(?:class|material|header)|there\s+is\s+no|does\s+not\s+have|doesn['’]t\s+have|"
     r"n[ãa]o\s+existe|inexistente)\b"
 )
 
@@ -32,17 +32,28 @@ def _somente_codigo(texto: str) -> str:
 
 
 def _classe_negada_em_prosa(classe: str, resposta: str, pergunta: str = None) -> bool:
-    """True quando uma classe inexistente foi trazida pela PERGUNTA do usuário,
-    não aparece em nenhum bloco de código da resposta e o texto em prosa
-    explicitamente informa que ela não existe no NeoPZ."""
-    if not pergunta or classe not in find_tpz_classes_in_code(pergunta):
+    """True quando uma classe inexistente não aparece em nenhum bloco de
+    código da resposta e o texto em prosa explicitamente informa que ela não
+    existe no NeoPZ, desde que a negação seja sobre a pergunta: a classe veio
+    da PERGUNTA, ou o mesmo parágrafo nega também uma classe da pergunta
+    ("there is no TPZGmshAPI, nor TPZGmshMesher"). Classe inventada pelo
+    modelo fora desse contexto continua alucinação."""
+    if not pergunta:
+        return False
+    da_pergunta = find_tpz_classes_in_code(pergunta)
+    if not da_pergunta:
         return False
     codigo_blocos = remover_comentarios(_extrair_blocos_codigo(resposta))
     if classe in find_tpz_classes_in_code(codigo_blocos):
         return False
     prosa = _BLOCO_CODIGO_RE.sub(" ", resposta)
     for paragrafo in re.split(r"\n\s*\n", prosa):
-        if re.search(r"\b" + re.escape(classe) + r"\b", paragrafo) and _NEGACAO_CLASSE_RE.search(paragrafo):
+        paragrafo = re.sub(r"[*_`]+", "", paragrafo)  # "does **not** have" → "does not have"
+        if not (re.search(r"\b" + re.escape(classe) + r"\b", paragrafo)
+                and _NEGACAO_CLASSE_RE.search(paragrafo)):
+            continue
+        if classe in da_pergunta or any(
+                re.search(r"\b" + re.escape(c) + r"\b", paragrafo) for c in da_pergunta):
             return True
     return False
 

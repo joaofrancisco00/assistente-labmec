@@ -113,6 +113,9 @@ RERANK_MIN_EXAMPLES = 1.0
 RERANK_MIN_WIKI     = -5.0
 RERANK_STRONG_RECIPE = 3.5
 HYBRID_RECIPE_MIN_SCORE = 3.0
+# Pergunta teórica / trecho curto: a melhor receita só entra com rerank alto
+# (eval com LLM: receita certa em 1º lugar com +6.3/+4.2/+2.9 era cortada)
+RECEITA_EXPLICATIVA_MIN = 2.5
 
 INCLUDES_LIXO_CONHECIDOS = {"neopz.h", "pz.h", "pzc.h"}
 

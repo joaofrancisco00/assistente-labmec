@@ -116,8 +116,11 @@ TPZSimpleTimer t("verbose", /*alwaysPrint=*/true);   // prints "[verbose:12.3ms]
 
 ## Upstream pitfalls found while writing the recipes (develop, Dec 2026)
 
-- `TPZSkylNSymMatrix::Zero()` does not reset the factorisation flag: a
-  re-assembled non-symmetric skyline matrix is treated as LU factors.
+- **Newton loop diverges to nan from the second iteration** with
+  `TPZSkylineNSymStructMatrix` + `ELU` (the first step is fine): the matrix
+  is already decomposed. `TPZSkylNSymMatrix::Zero()` does not reset the
+  factorisation flag, so the re-assembled non-symmetric skyline matrix is
+  treated as LU factors.
   Call `an.MatrixSolver<STATE>().Matrix()->SetIsDecomposed(ENoDecompose)`
   after `Assemble` in Newton loops (fix:
   `patches/neopz-develop-skylnsym-zero.patch`).

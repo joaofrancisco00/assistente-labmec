@@ -13,6 +13,7 @@ from .config import (
     RERANK_MIN_EXAMPLES,
     RERANK_MIN_WIKI,
     RERANK_STRONG_RECIPE,
+    RECEITA_EXPLICATIVA_MIN,
 )
 from .cpp_parser import find_tpz_classes_in_code
 
@@ -197,10 +198,31 @@ def _classes_por_intencao(pergunta: str) -> set:
             classes.update(lista)
     return classes
 
+def _classes_por_intencao_ordenadas(pergunta: str) -> list:
+    """Como _classes_por_intencao, mas em ordem de relevância: entradas do
+    MAPA cujo trecho casado é mais longo (mais específico: "TPZMatCombinedSpacesT",
+    "mixed Darcy") vêm antes das genéricas ("h(div)"); dentro de uma entrada
+    vale a ordem da lista (a classe central primeiro)."""
+    casadas = []
+    for idx, (kw, lista) in enumerate(MAPA_INTENCAO_CLASSE.items()):
+        m = re.search(rf"\b(?:{kw})", pergunta, re.IGNORECASE | re.DOTALL)
+        if m:
+            casadas.append((-len(m.group(0)), idx, lista))
+    ordem = []
+    for _, _, lista in sorted(casadas):
+        for c in lista:
+            if c not in ordem:
+                ordem.append(c)
+    return ordem
+
+
 def _ordenar_classes_consulta(pergunta: str, classes_citadas: set) -> list:
-    """Ordena classes para busca de headers/cards dando prioridade às classes
-    da mensagem ATUAL em conversas multi-turno (última linha de `pergunta`) e a
-    `TPZVTKGeoMesh` quando a consulta combina malha geométrica + VTK."""
+    """Ordena classes para busca de headers/cards (as vagas são limitadas, então
+    a ordem decide quem entra): classes da mensagem ATUAL em conversas
+    multi-turno (última linha de `pergunta`) e `TPZVTKGeoMesh` quando a
+    consulta combina malha geométrica + VTK; depois as classes citadas PELO
+    NOME na pergunta; depois as sugeridas pela intenção, das mais
+    específicas para as genéricas; o resto em ordem alfabética."""
     if not classes_citadas:
         return []
     prioritarias = set()
@@ -210,9 +232,12 @@ def _ordenar_classes_consulta(pergunta: str, classes_citadas: set) -> list:
     if "TPZVTKGeoMesh" in classes_citadas:
         prioritarias.add("TPZVTKGeoMesh")
     # Garante determinismo total e coloca TPZVTKGeoMesh antes de TPZVTKGenerator quando aplicável
-    prio_ordenadas = sorted(prioritarias, key=lambda c: (0 if c == "TPZVTKGeoMesh" else 1, c))
-    resto = sorted(classes_citadas - prioritarias)
-    return prio_ordenadas + resto
+    ordem = sorted(prioritarias, key=lambda c: (0 if c == "TPZVTKGeoMesh" else 1, c))
+    for c in sorted(find_tpz_classes_in_code(pergunta)) + _classes_por_intencao_ordenadas(pergunta):
+        if c in classes_citadas and c not in ordem:
+            ordem.append(c)
+    ordem += sorted(classes_citadas - set(ordem))
+    return ordem
 
 def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
                         explicativa: bool = None) -> tuple:
@@ -250,13 +275,23 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
         w_pool = wiki_db.max_marginal_relevance_search(
             pergunta, k=K_WIKI * EXAMPLE_POOL_MULT, fetch_k=K_WIKI * EXAMPLE_POOL_MULT * 2
         )
+        receita_explicativa = []
         if explicativa or _pede_snippet_curto(pergunta):
+            # Pergunta teórica ou trecho curto não leva receita inteira... a
+            # não ser que uma receita seja CLARAMENTE a fonte da resposta
+            # (ex.: "o que é datavec?" → receita do material multifísico, que
+            # é o único lugar que explica fVecShapeIndex). Só a melhor, e só
+            # com rerank alto.
+            receitas_pool = [d for d in w_pool if d.metadata.get("tipo") == "doc_fluxo"]
             w_pool = [d for d in w_pool if d.metadata.get("tipo") != "doc_fluxo"]
+            if receitas_pool:
+                melhor = _rerank_docs(pergunta, receitas_pool, 1, RECEITA_EXPLICATIVA_MIN, "receita")
+                receita_explicativa = melhor[:1]
         w_boosted = _boost_por_classe(w_pool, classes_citadas, "classes_usadas")
         w_reranked = _rerank_docs(pergunta, w_boosted, K_WIKI * 3,
                                   RERANK_MIN_WIKI, "wiki") # Corte antes da reserva de conceitos
         w_docs = _reservar_vagas_conceitos(w_reranked, K_WIKI, K_WIKI_CONCEITOS)
-        w_docs = _dedup_docs(cards_garantidos + w_docs)
+        w_docs = _dedup_docs(cards_garantidos + receita_explicativa + w_docs)
 
         # Classes cujo card verbatim já entrou em w_docs não precisam duplicar
         # o chunk bruto do .h em h_docs (economiza ~3-8 KB por consulta).

@@ -371,8 +371,14 @@ class TestRecuperarContexto(unittest.TestCase):
         doc_wiki_fluxo = Document(page_content="Tutorial enorme...", metadata={"tipo": "doc_fluxo", "classes_usadas": "TPZGeoMesh", "source": "tutorial.md"})
         wiki_db = MockDB(docs_mmr=[doc_wiki_fluxo, doc_wiki_teoria])
 
+        class _RerankerPorConteudo:
+            # o tutorial é pouco relevante para a pergunta (abaixo de
+            # RECEITA_EXPLICATIVA_MIN); o resto pontua alto
+            def predict(self, pairs):
+                return [0.5 if "Tutorial" in doc else 10.0 for _, doc in pairs]
+
         with patch("pipeline.retrieval._get_reranker",
-                   return_value=_RerankerFalso([10.0] * 10)):
+                   return_value=_RerankerPorConteudo()):
             h_docs, e_docs, w_docs, fontes = pipeline._recuperar_contexto(
                 pergunta, headers_db, examples_db, wiki_db, explicativa=True
             )
@@ -386,7 +392,7 @@ class TestRecuperarContexto(unittest.TestCase):
         self.assertEqual(e_docs[0].metadata["source"], "Examples/bom.cpp")
         self.assertEqual(e_docs[1].metadata["source"], "Material/needrefactor/velho.cpp")
 
-        # Wiki: doc_fluxo é banido na pergunta explicativa
+        # Wiki: doc_fluxo fraco fica fora da pergunta explicativa
         self.assertEqual(len(w_docs), 1)
         self.assertEqual(w_docs[0].metadata["tipo"], "conceito")
 
@@ -2120,6 +2126,52 @@ class TestPolimentoValidacaoERetrieval(unittest.TestCase):
         self.assertEqual(len(cards), 1)
         self.assertEqual(cards[0].metadata["source"], "wiki/classes/TPZVTKGeoMesh.md")
 
+
+class TestOrdemDasClassesNoRetrieval(unittest.TestCase):
+    def test_classe_citada_pelo_nome_vem_antes_das_da_intencao(self):
+        q = ("Write a complete NeoPZ program that computes the smallest eigenvalues of the "
+             "Laplacian (generalised problem K x = lambda M x) using TPZLapackEigenSolver.")
+        todas = pipeline.find_tpz_classes_in_code(q) | pipeline.retrieval._classes_por_intencao(q)
+        ordem = pipeline.retrieval._ordenar_classes_consulta(q, todas)
+        self.assertEqual(ordem[0], "TPZLapackEigenSolver")
+
+    def test_intencao_especifica_antes_da_generica(self):
+        q = ("In a custom NeoPZ material for mixed Darcy, what is datavec and how are the "
+             "H(div) shape functions obtained from it?")
+        ordem = pipeline.retrieval._classes_por_intencao_ordenadas(q)
+        self.assertLess(ordem.index("TPZMixedDarcyFlow"), ordem.index("TPZCompMesh"))
+
+
+class TestReceitaEmPerguntaTeorica(unittest.TestCase):
+    def _rodar(self, score_receita):
+        from unittest.mock import patch
+        from langchain_core.documents import Document
+        receita = Document(page_content="# Complete recipe", metadata={
+            "tipo": "doc_fluxo", "source": "wiki/flows/multiphysics-material-complete-recipe.md"})
+        conceito = Document(page_content="# H(div)", metadata={
+            "tipo": "doc_conceito", "source": "wiki/concepts/hdiv-space.md"})
+
+        class _Db:
+            def __init__(self, docs): self.docs = docs
+            def max_marginal_relevance_search(self, q, k=4, fetch_k=8): return list(self.docs)
+            def similarity_search(self, q, k=1, filter=None): return []
+
+        def _rerank(pergunta, docs, top_k, minimo, nome):
+            for d in docs:
+                d.metadata["rerank_score"] = score_receita if d is receita else 0.0
+            return [d for d in docs if d.metadata["rerank_score"] >= minimo][:top_k]
+
+        with patch.object(pipeline.retrieval, "_rerank_docs", side_effect=_rerank):
+            _, _, w, _ = pipeline.retrieval._recuperar_contexto(
+                "What is datavec in a TPZMatCombinedSpacesT material?",
+                _Db([]), _Db([]), _Db([receita, conceito]), explicativa=True)
+        return [d.metadata["source"] for d in w]
+
+    def test_receita_forte_entra(self):
+        self.assertIn("wiki/flows/multiphysics-material-complete-recipe.md", self._rodar(6.3))
+
+    def test_receita_fraca_fica_de_fora(self):
+        self.assertNotIn("wiki/flows/multiphysics-material-complete-recipe.md", self._rodar(1.0))
 
 if __name__ == "__main__":
     unittest.main()

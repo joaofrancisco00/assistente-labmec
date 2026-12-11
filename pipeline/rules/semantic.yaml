@@ -180,3 +180,9 @@ rules:
     requer: null
     incompativel_com: '#\s*(?:el)?if(?:n?def)?\b[^\n]*\bUSING_(?:MKL|MUMPS|PARDISO|METIS|LAPACK|EIGEN|LOG4CXX|OMP|TBB)\b'
     aviso: "USING_MKL, USING_MUMPS, USING_METIS, USING_LAPACK, USING_EIGEN are CMake options of the NeoPZ build: they are NOT visible to user code (and USING_PARDISO does not exist). Guard with the macros exported by NeoPZ::pz: PZ_USING_MKL, PZ_USING_MUMPS, PZ_USING_METIS, PZ_USING_LAPACK, PZ_USING_EIGEN (and PZ_LOG for log4cxx)."
+
+  - nome: "TPZAnalyticSolution is abstract"
+    padrao: '\bTPZAnalyticSolution\b'
+    requer: null
+    incompativel_com: '(?<![\w:<,&*]\s)\bTPZAnalyticSolution\s+\w+\s*[;({=]|\bnew\s+TPZAnalyticSolution\b|\bstd::make_\w+\s*<\s*TPZAnalyticSolution\b'
+    aviso: "TPZAnalyticSolution is an abstract base (Force/Solution/Sigma are pure virtual): instantiate a concrete analytic solution such as TLaplaceExample1 (set fExact, fDimension, fSignConvention), TElasticity2DAnalytic or TStokesAnalytic, and use its ExactSolution() / ForceFunc()."

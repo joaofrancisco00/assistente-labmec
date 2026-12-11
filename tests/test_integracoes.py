@@ -263,6 +263,12 @@ class TestRegrasSemanticas(unittest.TestCase):
         self.assertIn("PZ_USING_MKL", self._avisos("#if defined(USING_MKL)\nint x;\n#endif\nint main(){}"))
         self.assertEqual(self._avisos("#ifdef PZ_USING_MKL\nint x;\n#endif\nint main(){}"), "")
 
+    def test_tpzanalyticsolution_abstrata(self):
+        self.assertIn("TLaplaceExample1", self._avisos("int main(){ TPZAnalyticSolution exact; }"))
+        self.assertIn("TLaplaceExample1", self._avisos("int main(){ auto *e = new TPZAnalyticSolution(); }"))
+        self.assertEqual(self._avisos("void f(TPZAnalyticSolution &a);\nint main(){ TLaplaceExample1 exact; }"), "")
+        self.assertEqual(self._avisos("void f(const TPZAnalyticSolution *a);\nint main(){}"), "")
+
     def test_receitas_novas_sem_avisos(self):
         for cpp in receitas_novas("*.cpp"):
             with self.subTest(receita=cpp.name):
@@ -285,6 +291,21 @@ class TestValidadorDeMetodos(unittest.TestCase):
         self.assertEqual(_count_call_args(cod, cod.index("(")), 1)
         cod = "f(a, b->g(1, 2), c)"
         self.assertEqual(_count_call_args(cod, 1), 3)
+
+
+class TestNegacaoEmProsa(unittest.TestCase):
+    def test_classe_negada_junto_com_a_da_pergunta(self):
+        from pipeline.validation import _classe_negada_em_prosa
+        pergunta = "Does NeoPZ have a class such as TPZGmshAPI that wraps the Gmsh C++ API?"
+        resposta = ("NeoPZ does **not** have a class named `TPZGmshAPI`, nor `TPZGmshMesher`. "
+                    "Use TPZGmshReader or TPZGeoMeshBuilder.")
+        self.assertTrue(_classe_negada_em_prosa("TPZGmshAPI", resposta, pergunta))
+        self.assertTrue(_classe_negada_em_prosa("TPZGmshMesher", resposta, pergunta))
+        # sem classe na pergunta, classe inventada negada continua alucinação
+        self.assertFalse(_classe_negada_em_prosa("TPZGmshMesher", resposta, "How do I mesh with Gmsh?"))
+        # em código continua alucinação
+        com_codigo = resposta + "\n\n```cpp\nTPZGmshMesher m;\n```\n"
+        self.assertFalse(_classe_negada_em_prosa("TPZGmshMesher", com_codigo, pergunta))
 
 
 class TestExecucaoWindows(unittest.TestCase):
