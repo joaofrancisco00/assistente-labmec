@@ -153,6 +153,7 @@ from .cpp_parser import (
 
 from .health_check import run_health_check
 from .context import PipelineContext
+from .limpeza import limpar_vazamentos
 
 
 _MODELOS_LOCAIS = ("ChatOllama", "OllamaLLM", "Ollama")
@@ -507,13 +508,15 @@ def _descrever_problemas(v: dict) -> list:
     return problemas
 
 
+
 def _resultado_de(v: dict, valido: bool, fontes, tentativas: int,
                   llm=None, diagnosticos: list = None) -> dict:
     return {
-        **{k: v[k] for k in ("resposta", "alucinacoes", "erros_aridade", "erros_semanticos",
+        **{k: v[k] for k in ("alucinacoes", "erros_aridade", "erros_semanticos",
                              "includes", "includes_por_classe", "metodos_suspeitos",
                              "enums_invalidos", "namespaces_faltando", "compilacao", "execucao", "cmake", "classes_legado", "classes_indisponiveis",
                              "classes_usuario", "correcoes_automaticas")},
+        "resposta":       limpar_vazamentos(v["resposta"]),
         "valido":         valido,
         "modelo":         (
             (getattr(llm, "model", None) or getattr(llm, "model_name", None) or type(llm).__name__)

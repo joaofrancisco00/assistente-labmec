@@ -226,6 +226,9 @@ def _montar_prompt(
         )
         instrucao_correcao += (
             "\nEdit the code above: fix the flagged parts and keep everything else unchanged."
+            "\nWrite the answer for the USER as if it were your first one: the user never saw"
+            " the previous code nor this review, so do NOT mention flagged issues, fixes,"
+            " corrections, the previous version or 'the context'."
         )
     elif instrucao_correcao:
         instrucao_correcao += "\nRewrite the code using the correct names."
