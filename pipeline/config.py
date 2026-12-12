@@ -96,6 +96,9 @@ LLM_CACHE_FILE          = Path("./.cache/llm_cache.sqlite")
 RENAMES_FILE            = Path("./renames.json")
 TEMPERATURE            = 0.1
 MAX_RETRIES            = 2
+# Rodada 7: tentativas com thinking levaram ate 18 min e acabaram em resposta
+# vazia ou pior. Passado este limite a tentativa e abandonada e fica a melhor.
+THINKING_LIMITE_S      = float(__import__("os").environ.get("THINKING_LIMITE_S", "120"))
 K_HEADERS              = 4
 K_EXAMPLES             = 4
 EXAMPLE_POOL_MULT      = 6

@@ -1,6 +1,7 @@
 import datetime
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from .config import (
     RENAMES_FILE,
     TEMPERATURE,
     MAX_RETRIES,
+    THINKING_LIMITE_S,
     K_HEADERS,
     K_EXAMPLES,
     EXAMPLE_POOL_MULT,
@@ -299,7 +301,7 @@ def _verificar_resposta(
     legacy_classes, destinos, enum_values_index=None, inheritance_index=None,
     class_namespace_index=None, pergunta=None, on_evento=None,
 ) -> dict:
-    tem_codigo = _resposta_contem_codigo(resposta)
+    tem_codigo = _resposta_contem_codigo(resposta) and not _resposta_vazia(resposta)
     correcoes_automaticas = []
 
     # Classificação ANTES das correções: classes TPZ* definidas no corpo da
@@ -536,6 +538,34 @@ def _resultado_de(v: dict, valido: bool, fontes, tentativas: int,
     }
 
 
+_CERCA_ABRE_RE = re.compile(r"```[^\n]*")
+MENSAGEM_VAZIA = ("The answer was empty. Write the complete answer: the direct answer "
+                  "first and, if code was requested, the full code block.")
+RESPOSTA_VAZIA_FINAL = ("I could not produce an answer to this question after the automatic "
+                        "retries. Please ask again, or split the question into smaller parts.")
+
+
+def _resposta_vazia(resposta) -> bool:
+    """Vazia, só espaço ou só cercas de código sem conteúdo (rodada 7: 4
+    respostas vazias passaram na validação e foram entregues)."""
+    return not re.search(r"\w", _CERCA_ABRE_RE.sub("", resposta or ""))
+
+
+def _pontuar_tentativa(v: dict) -> tuple:
+    """Critério da melhor tentativa, em ordem: compilou e rodou (ou não havia
+    o que rodar) > compilou mas falhou ao rodar > nomes válidos > o resto;
+    no empate, menos problemas. Resposta vazia é sempre a pior. A compilação
+    só roda com nomes válidos, então compilar já implica nomes ok."""
+    if _resposta_vazia(v.get("resposta")):
+        return (-1, 0)
+    comp = (v.get("compilacao") or {}).get("status")
+    if comp == "ok":
+        nivel = 2 if _execucao_falhou(v.get("execucao") or {}) else 3
+    else:
+        nivel = 1 if v.get("nomes_ok") else 0
+    return (nivel, -len(_descrever_problemas(v)))
+
+
 _FALHAS_EXECUCAO_AVISO = {
     "crash": "crashed when it was run",
     "erro_execucao": "exited with an error when it was run",
@@ -550,8 +580,15 @@ def _anotar_falha_final(resultado: dict) -> dict:
     rodar), a resposta não pode parecer pronta: o usuário lê a prosa, não o
     status. Acrescenta UMA frase ao fim da resposta (rodada 5: 5 respostas
     quebradas entregues sem aviso). O detalhe do erro continua no rodapé."""
+    if _resposta_vazia(resultado.get("resposta")):
+        return dict(resultado, resposta=RESPOSTA_VAZIA_FINAL + "\n")
     compilacao = (resultado.get("compilacao") or {}).get("status")
     execucao = (resultado.get("execucao") or {}).get("status")
+    nomes_invalidos = (list(resultado.get("alucinacoes") or [])
+                       + [f"{c}::{m}" for c, m in resultado.get("metodos_suspeitos") or []]
+                       + list(resultado.get("includes") or {})
+                       + list(resultado.get("enums_invalidos") or {}))
+    objeto = "code" if "```" in (resultado.get("resposta") or "") else "answer"
     if compilacao == "erros":
         motivo = "did not compile in the automatic check"
     elif execucao in _FALHAS_EXECUCAO_AVISO:
@@ -560,9 +597,21 @@ def _anotar_falha_final(resultado: dict) -> dict:
         # Rodada 6: compila e roda, mas um passo ficou como placeholder
         # (chamada comentada, TODO, função que só devolve nullptr).
         motivo = "is incomplete: some steps are placeholders (" + "; ".join(resultado["esqueleto"][:2]) + ")"
+    elif resultado.get("valido", True):
+        return resultado
+    # Rodada 7: a última tentativa falhou na checagem de nomes ou numa regra
+    # de uso e nunca chegou a compilar — saía sem aviso nenhum.
+    elif nomes_invalidos:
+        motivo = "uses names that could not be found in NeoPZ (" + ", ".join(nomes_invalidos[:3]) + ")"
+    elif resultado.get("erros_aridade"):
+        motivo = "calls a NeoPZ method with the wrong number of arguments"
+    elif resultado.get("erros_semanticos"):
+        motivo = "breaks a NeoPZ usage rule flagged by the automatic check"
+    elif resultado.get("includes_por_classe") or resultado.get("namespaces_faltando"):
+        motivo = "has wrong headers or namespaces for some NeoPZ classes"
     else:
         return resultado
-    aviso = (f"\n\n> ⚠️ **Warning:** this code {motivo}, and the automatic fixes did not "
+    aviso = (f"\n\n> ⚠️ **Warning:** this {objeto} {motivo}, and the automatic fixes did not "
              f"solve it. Treat it as a draft and check the errors reported below.")
     if aviso.strip() not in (resultado.get("resposta") or ""):
         resultado = dict(resultado, resposta=(resultado.get("resposta") or "").rstrip() + aviso + "\n")
@@ -631,10 +680,9 @@ def gerar_codigo(
     erros_semanticos = None
     enums_invalidos = None
     erro_execucao = None
-    nomes_ok = False
 
     melhor = None
-    nota_melhor = 0
+    nota_melhor = None
     diagnosticos = []
     resposta_anterior = None
 
@@ -690,6 +738,7 @@ def gerar_codigo(
             print(f"  ⚠️  Prompt grande (~{tokens_estimados} tokens, NUM_CTX={NUM_CTX}) — risco de truncamento")
 
         t0_llm = time.monotonic()
+        tempo_esgotado = False
         _MAX_RETRIES_API = 3
         llm_tentativa = llm
         fallback_local = False
@@ -710,6 +759,9 @@ def gerar_codigo(
                     texto = str(texto)
                     pedacos.append(texto)
                     _emitir(on_evento, "token", texto)
+                    if thinking_escalonado and time.monotonic() - t0_llm > THINKING_LIMITE_S:
+                        tempo_esgotado = True
+                        break
                 resposta = "".join(pedacos)
                 break
             except (AttributeError, NotImplementedError):
@@ -744,13 +796,25 @@ def gerar_codigo(
                         fallback_local = True
                         continue
                 raise
-        llm_cache.salvar(llm, prompt_txt, resposta)
         t_llm = round(time.monotonic() - t0_llm, 3)
+        if tempo_esgotado:
+            print(f"  ⏱️  Tentativa {tentativa} com thinking passou de {THINKING_LIMITE_S:.0f}s "
+                  "— abandonada; fica a melhor tentativa anterior.")
+            diagnosticos.append({"tentativa": tentativa, "valido": False,
+                                 "tempo_esgotado": True,
+                                 "thinking_escalonado": thinking_escalonado,
+                                 "tempos": {"llm_s": t_llm}})
+            break
+        if not _resposta_vazia(resposta):
+            llm_cache.salvar(llm, prompt_txt, resposta)
 
         v = _verificar_resposta(resposta, **recursos, pergunta=pergunta, on_evento=on_evento)
+        if _resposta_vazia(v["resposta"]):
+            print("  ⚠️  Resposta vazia — conta como falha.")
+            v = dict(v, nomes_ok=False, valido=False,
+                     erros_semanticos=list(v["erros_semanticos"] or []) + [MENSAGEM_VAZIA])
         resposta = v["resposta"]
         resposta_anterior = resposta  # código pós-correção: o próximo retry deve EDITAR isto
-        nomes_ok = v["nomes_ok"]
         classes_alucinadas = v["alucinacoes"]
         includes_errados = v["includes"]
         includes_por_classe = v["includes_por_classe"]
@@ -784,6 +848,10 @@ def gerar_codigo(
         if v["valido"]:
             return _resultado_de(v, True, fontes, tentativa, llm, diagnosticos)
 
+        pontos = _pontuar_tentativa(v)
+        if melhor is None or pontos > nota_melhor:
+            melhor, nota_melhor = _resultado_de(v, False, fontes, tentativa, llm, diagnosticos), pontos
+
         _CAMPOS_DIAGNOSTICO = ("alucinacoes", "includes_errados", "includes_por_classe",
                                "metodos_suspeitos", "erros_aridade", "erros_semanticos",
                                "enums_invalidos", "namespaces_faltando",
@@ -793,11 +861,6 @@ def gerar_codigo(
                         for c in _CAMPOS_DIAGNOSTICO)):
             print("  ⚠️  Diagnóstico idêntico ao anterior — abortando retry.")
             break
-
-        if nomes_ok:
-            nota = 2 if v["compilacao"]["status"] == "ok" else 1
-            if melhor is None or nota > nota_melhor:
-                melhor, nota_melhor = _resultado_de(v, False, fontes, tentativa, llm, diagnosticos), nota
 
         if tentativa >= MAX_RETRIES + 1:
             print("  ⚠️  Limite de tentativas atingido.")
@@ -845,14 +908,12 @@ def gerar_codigo(
         _emitir(on_evento, "status", f"↩️ {motivo} — fixing and generating again...")
         print("  ↩️  Corrigindo na próxima tentativa...")
 
-    melhor_resultado = (
-        melhor if melhor is not None
-        else _resultado_de(v, False, fontes, tentativa, llm, diagnosticos)
-    )
-    if melhor is not None:
-        if melhor["resposta"] != v["resposta"]:
-            print("  ↩️  Devolvendo a melhor tentativa (nomes limpos; compilou, se alguma compilou).")
-        melhor["tentativas"] = tentativa
+    melhor_resultado = melhor
+    if melhor["tentativas"] != tentativa:
+        print(f"  ↩️  Devolvendo a melhor tentativa, a {melhor['tentativas']} (critério: "
+              "rodou > compilou > nomes válidos > menos problemas).")
+    melhor["tentativa_escolhida"] = melhor["tentativas"]
+    melhor["tentativas"] = tentativa
 
     if (_escalonar_agente_ativo()
             and ctx is not None

@@ -74,6 +74,16 @@ _FRASE_CONTEXTO_RE = re.compile(
     re.IGNORECASE | re.MULTILINE)
 _COMENTARIO_CONTEXTO_RE = re.compile(
     r"^[ \t]*//[^\n]*(?:" + _SOBRE_CONTEXTO + r")[^\n]*\n", re.IGNORECASE | re.MULTILINE)
+# Frase genérica "Check the exact signature of `X` in `h`." (rodada 7: no fim
+# de metade das respostas, mesmo com o nome já validado). Só sai a frase
+# inteira; a dúvida concreta ("I am not sure whether X takes...") fica.
+_ASSINATURA_RE = re.compile(
+    r"(?:^[ \t]*(?:[-*][ \t]+)?(?:\*\*(?:Note|Tip|Important):?\*\*:?[ \t]*)?\**|(?<=[.!?:)*`])[ \t]+\**)"
+    r"(?:(?:Please\s+)?(?:Check|Verify|Confirm|Double-check)\s+the\s+exact\s+(?:[\w-]+\s+){0,3}?"
+    r"(?:signatures?|member\s+names?|names?|header\s+paths?|argument\s+order|constructors?|overloads?)\b"
+    r"|(?:Verifique|Confira|Confirme)\s+(?:a\s+assinatura|o\s+nome)(?:\s+exat[ao])?\b)"
+    r"(?:`[^`\n]*`|[^.`\n]|\.(?=[\w/]))*\.\**[ \t]*",
+    re.IGNORECASE | re.MULTILINE)
 _ITEM_VAZIO_RE = re.compile(r"^[ \t]*(?:[-*]|\d+\.)[ \t]*\n", re.MULTILINE)
 _TODO_LINHA_RE = re.compile(r"^[ \t]*//[ \t]*TODO:?\s*check\s+name\b[^\n]*\n", re.IGNORECASE | re.MULTILINE)
 _TODO_FIM_RE = re.compile(r"[ \t]*//[ \t]*TODO:?\s*check\s+name\b[^\n]*", re.IGNORECASE)
@@ -85,6 +95,7 @@ def _limpar_prosa(texto: str, inicio: bool) -> str:
         texto = _ITEM_TROCA_RE.sub("", texto)
     texto = _LINHA_INALTERADO_RE.sub("", texto)
     texto = _FRASE_CONTEXTO_RE.sub(lambda m: m.group(1), texto)
+    texto = _ASSINATURA_RE.sub("", texto)
     texto = _ITEM_VAZIO_RE.sub("", texto)
     texto = _CONTEXTO_RE.sub("", texto)
     texto = _LINHA_CITA_FONTE_RE.sub("", texto)
