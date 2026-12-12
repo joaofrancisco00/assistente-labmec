@@ -1,7 +1,9 @@
 import datetime
 import json
 import os
+import queue
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -545,6 +547,37 @@ RESPOSTA_VAZIA_FINAL = ("I could not produce an answer to this question after th
                         "retries. Please ask again, or split the question into smaller parts.")
 
 
+_PRAZO_ESGOTADO = object()
+
+
+def _com_prazo(fluxo, prazo: float):
+    """Consome `fluxo` numa thread e devolve os pedaços até o instante
+    `prazo` (time.monotonic). Passado o prazo, devolve _PRAZO_ESGOTADO e
+    abandona a thread (daemon). Exceções do fluxo sobem aqui."""
+    fila = queue.Queue()
+
+    def consumir():
+        try:
+            for pedaco in fluxo:
+                fila.put(("pedaco", pedaco))
+            fila.put(("fim", None))
+        except BaseException as e:  # noqa: BLE001 — repassada ao chamador
+            fila.put(("erro", e))
+
+    threading.Thread(target=consumir, daemon=True).start()
+    while True:
+        try:
+            tipo, valor = fila.get(timeout=max(0.0, prazo - time.monotonic()))
+        except queue.Empty:
+            yield _PRAZO_ESGOTADO
+            return
+        if tipo == "fim":
+            return
+        if tipo == "erro":
+            raise valor
+        yield valor
+
+
 def _eh_timeout(erro: Exception) -> bool:
     return ("timeout" in type(erro).__name__.lower()
             or "timed out" in str(erro).lower())
@@ -762,7 +795,16 @@ def gerar_codigo(
                 # perguntas). O timeout de rede cobre esse silêncio.
                 limite = ({"timeout": THINKING_LIMITE_S}
                           if thinking_escalonado and type(llm).__name__ == "ChatOpenAI" else {})
-                for pedaco in llm.stream(payload, **limite):
+                fluxo = llm.stream(payload, **limite)
+                if thinking_escalonado:
+                    # Nem o relógio por pedaço nem o timeout de rede bastam: o
+                    # servidor manda keep-alive sem conteúdo (rodada 8: 994 s
+                    # numa tentativa "limitada" a 120 s). Prazo de parede.
+                    fluxo = _com_prazo(fluxo, t0_llm + THINKING_LIMITE_S)
+                for pedaco in fluxo:
+                    if pedaco is _PRAZO_ESGOTADO:
+                        tempo_esgotado = True
+                        break
                     texto = pedaco.content if hasattr(pedaco, "content") else pedaco
                     if isinstance(texto, list):
                         texto = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in texto)

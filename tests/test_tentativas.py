@@ -6,6 +6,7 @@ Rodar:  uv run python -m unittest tests.test_tentativas -v
 """
 import io
 import sys
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -171,6 +172,42 @@ class TestLimiteThinking(unittest.TestCase):
         self.assertEqual(thinking.kwargs, [{"timeout": 7}])
         self.assertIn("SetElasticity(2.e3", r["resposta"])
         self.assertTrue(r["diagnosticos"][-1]["tempo_esgotado"])
+
+    def test_fluxo_calado_e_cortado_pelo_prazo_de_parede(self):
+        # Rodada 8: keep-alive sem conteúdo segura a conexão; nem o relógio
+        # por pedaço nem o timeout de rede disparam (994 s com limite de 120 s).
+        import time as _t
+
+        class Calado:
+            def __init__(self):
+                self.prompts = []
+
+            def stream(self, prompt, **kw):
+                self.prompts.append(prompt)
+                threading.Event().wait(3)  # time.sleep está dublado em _gerar
+                yield INVENTADA
+
+        principal, thinking = _LLM(A1), Calado()
+
+        def selecionar(llm, tentativa, *a):
+            return (principal if tentativa == 1 else thinking), False
+
+        t0 = _t.monotonic()
+        r = _gerar(principal, [_comp(ERRO)], _selecionar_llm_tentativa=selecionar,
+                   THINKING_LIMITE_S=0.3)
+        self.assertLess(_t.monotonic() - t0, 2.5)
+        self.assertIn("SetElasticity(2.e3", r["resposta"])
+        self.assertTrue(r["diagnosticos"][-1]["tempo_esgotado"])
+
+    def test_com_prazo_repassa_pedacos_e_erros(self):
+        import time as _t
+        self.assertEqual(list(pipeline._com_prazo(iter("abc"), _t.monotonic() + 5)), ["a", "b", "c"])
+
+        def quebra():
+            yield "a"
+            raise ValueError("x")
+        with self.assertRaises(ValueError):
+            list(pipeline._com_prazo(quebra(), _t.monotonic() + 5))
 
     def test_erro_que_nao_e_timeout_continua_subindo(self):
         class ChatOpenAI:
