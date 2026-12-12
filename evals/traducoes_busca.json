@@ -1,0 +1,302 @@
+{
+ "gmsh_api": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa C++ completo que usa a API C++ do Gmsh (gmsh.h) para criar a malha de um quadrado unitario com grupos fisicos nomeados para o dominio e o contorno, grava num arquivo .msh, le com o TPZGmshReader do NeoPZ e resolve um problema de Poisson 2D nela.",
+  "en": "Write a complete C++ program that uses the Gmsh C++ API (gmsh.h) to create a unit square mesh with named physical groups for the domain and the boundary, writes it to a .msh file, reads it with NeoPZ's TPZGmshReader and solves a 2D Poisson problem on it."
+ },
+ "json_problem_data": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ completo que le as divisoes da malha, a ordem polinomial, a permeabilidade, o termo fonte e as condicoes de contorno de um problema de Darcy 2D (H1) de um arquivo JSON problem.json usando nlohmann::json, e resolve.",
+  "en": "Write a complete NeoPZ program that reads the mesh divisions, polynomial order, permeability, source term and the boundary conditions of a 2D Darcy (H1) problem from a JSON file problem.json using nlohmann::json, and solves it."
+ },
+ "metis_renumeracao": {
+  "idioma_original": "en",
+  "pt": "Mostra um trecho que faz o TPZLinearAnalysis usar a renumeracao do METIS, de um jeito que ainda compile e rode quando o NeoPZ foi compilado sem METIS.",
+  "en": "Show a snippet that makes TPZLinearAnalysis use METIS renumbering, in a way that still compiles and runs when NeoPZ was built without METIS."
+ },
+ "solver_mkl_mumps": {
+  "idioma_original": "en",
+  "pt": "Escreva um trecho que escolhe o Pardiso (MKL) ou o MUMPS como solver direto esparso de um TPZLinearAnalysis quando o NeoPZ foi compilado com eles, e cai para o skyline do NeoPZ caso contrario.",
+  "en": "Write a snippet that selects Pardiso (MKL) or MUMPS as the sparse direct solver of a TPZLinearAnalysis when NeoPZ was built with them, and falls back to NeoPZ's skyline otherwise."
+ },
+ "autovalores_lapack": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ completo que calcula os menores autovalores do Laplaciano no quadrado unitario com condicoes de Dirichlet (problema generalizado K x = lambda M x) usando o TPZLapackEigenSolver.",
+  "en": "Write a complete NeoPZ program that computes the smallest eigenvalues of the Laplacian on the unit square with Dirichlet boundary conditions (generalised problem K x = lambda M x) using TPZLapackEigenSolver."
+ },
+ "pyvista_vtk": {
+  "idioma_original": "en",
+  "pt": "Como eu leio no Python com PyVista o arquivo .vtk gravado pelo TPZVTKGenerator do NeoPZ e pego os valores do campo Solution?",
+  "en": "How do I read the .vtk file written by NeoPZ's TPZVTKGenerator in Python with PyVista and get the values of the Solution field?"
+ },
+ "gmsh_em_memoria": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa C++ completo que monta a malha de um quadrado unitario com a API C++ do Gmsh e converte para um TPZGeoMesh do NeoPZ direto na memoria, sem gravar nem ler arquivo .msh, e depois resolve um problema de Poisson 2D nela.",
+  "en": "Write a complete C++ program that builds a unit square mesh with the Gmsh C++ API and converts it to a NeoPZ TPZGeoMesh directly in memory, without writing or reading a .msh file, then solves a 2D Poisson problem on it."
+ },
+ "json_com_comentarios": {
+  "idioma_original": "en",
+  "pt": "Meu arquivo de entrada problem.json tem comentarios // e /* */, como os codigos do LabMeC. Mostra como ler com nlohmann::json e conferir se as chaves obrigatorias existem.",
+  "en": "My problem.json input file has // and /* */ comments, like the LabMeC codes. Show how to read it with nlohmann::json and check that the mandatory keys exist."
+ },
+ "eigen_esparso_neopz": {
+  "idioma_original": "en",
+  "pt": "O NeoPZ foi compilado com USING_EIGEN=ON e sem MKL. Como eu uso o Eigen como solver direto esparso de um problema simetrico, caindo para o skyline caso contrario?",
+  "en": "NeoPZ was built with USING_EIGEN=ON and without MKL. How do I use Eigen as the sparse direct solver of a symmetric problem, falling back to skyline otherwise?"
+ },
+ "material_multifisico": {
+  "idioma_original": "en",
+  "pt": "Escreva meu proprio material de Poisson misto para o NeoPZ derivando de TPZMatCombinedSpacesT (fluxo em H(div), pressao em L2), com Contribute, ContributeBC e erros, e resolva o problema do quadrado unitario com ele.",
+  "en": "Write my own mixed Poisson material for NeoPZ deriving from TPZMatCombinedSpacesT (flux in H(div), pressure in L2), with Contribute, ContributeBC and errors, and solve the unit square problem with it."
+ },
+ "laco_tempo_newton": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ para a equacao do calor nao linear u_t - div((1+u^2) grad u) = f com Euler implicito no tempo e meu proprio laco de Newton em cada passo, guardando o passo de tempo anterior na memoria do material.",
+  "en": "Write a NeoPZ program for the nonlinear heat equation u_t - div((1+u^2) grad u) = f with implicit Euler in time and my own Newton loop in each step, storing the previous time step in the material memory."
+ },
+ "convergencia_analitica": {
+  "idioma_original": "en",
+  "pt": "Escreva um estudo de convergencia h no NeoPZ para Poisson 2D usando as solucoes analiticas do TPZAnalyticSolution (TLaplaceExample1), imprimindo os erros L2 e H1 e as taxas observadas para p = 1 e 2.",
+  "en": "Write a NeoPZ h-convergence study for 2D Poisson using the analytic solutions of TPZAnalyticSolution (TLaplaceExample1), printing L2 and H1 errors and the observed rates for p = 1 and 2."
+ },
+ "refinamento_refpattern": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ que refina uma malha de quadrilateros uniformemente e depois localmente perto de uma curva usando padroes de refinamento (gRefDBase), e resolve Poisson com nos pendentes na malha refinada.",
+  "en": "Write a NeoPZ program that refines a quadrilateral mesh uniformly and then locally near a curve using refinement patterns (gRefDBase), and solves Poisson with hanging nodes on the refined mesh."
+ },
+ "t_eigen_no_neopz": {
+  "idioma_original": "en",
+  "pt": "O proprio NeoPZ tem integracao com a biblioteca Eigen? Qual opcao do CMake liga isso e quais classes do NeoPZ usam o Eigen?",
+  "en": "Does NeoPZ itself integrate with the Eigen library? Which CMake option enables it and which NeoPZ classes use Eigen?"
+ },
+ "t_eigen_nao_simetrica": {
+  "idioma_original": "en",
+  "pt": "O NeoPZ foi compilado com USING_EIGEN=ON e sem MKL. Posso usar o TPZSpStructMatrix (esparsa nao simetrica) com o Eigen? Por que?",
+  "en": "NeoPZ was built with USING_EIGEN=ON and no MKL. Can I use TPZSpStructMatrix (non-symmetric sparse) with Eigen? Why?"
+ },
+ "t_json_comentarios": {
+  "idioma_original": "en",
+  "pt": "O nlohmann::json consegue ler um arquivo de entrada que tem comentarios // e /* */? Como?",
+  "en": "Can nlohmann::json read an input file that contains // and /* */ comments? How?"
+ },
+ "t_gmsh_memoria": {
+  "idioma_original": "en",
+  "pt": "Como converto uma malha gerada com a API C++ do Gmsh para um TPZGeoMesh do NeoPZ sem gravar um arquivo .msh?",
+  "en": "How can I convert a mesh generated with the Gmsh C++ API into a NeoPZ TPZGeoMesh without writing a .msh file?"
+ },
+ "t_datavec_hdiv": {
+  "idioma_original": "en",
+  "pt": "Num material proprio do NeoPZ derivado de TPZMatCombinedSpacesT para Darcy misto, o que e o datavec e como obtenho dele as funcoes de forma H(div)?",
+  "en": "In a custom NeoPZ material derived from TPZMatCombinedSpacesT for mixed Darcy, what is datavec and how are the H(div) shape functions obtained from it?"
+ },
+ "t_solver_misto": {
+  "idioma_original": "en",
+  "pt": "Qual solver direto devo usar num problema misto (fluxo-pressao) do NeoPZ e por que nao Cholesky?",
+  "en": "Which direct solver should I use for a mixed (flux-pressure) NeoPZ problem and why not Cholesky?"
+ },
+ "t_newton_incremento": {
+  "idioma_original": "en",
+  "pt": "Num laco de Newton escrito a mao com TPZLinearAnalysis, o que o an.Solution() guarda depois do an.Solve(), e como atualizo a solucao da malha?",
+  "en": "In a hand-written Newton loop with TPZLinearAnalysis, what does an.Solution() hold after an.Solve(), and how do I update the mesh solution?"
+ },
+ "t_memoria_tempo": {
+  "idioma_original": "en",
+  "pt": "Como guardo o valor do passo de tempo anterior em cada ponto de integracao num material do NeoPZ?",
+  "en": "How do I keep the previous time step value at each integration point in a NeoPZ material?"
+ },
+ "t_skyline_nsym_newton": {
+  "idioma_original": "en",
+  "pt": "Meu laco de Newton com TPZSkylineNSymStructMatrix e ELU vira nan a partir da segunda iteracao, apesar do primeiro passo estar certo. O que ta errado?",
+  "en": "My Newton loop with TPZSkylineNSymStructMatrix and ELU diverges to nan from the second iteration on, although the first step is fine. What is wrong?"
+ },
+ "t_erros_poisson": {
+  "idioma_original": "en",
+  "pt": "Quais normas de erro o TPZMatPoisson devolve no PostProcessError e em que ordem?",
+  "en": "Which error norms does TPZMatPoisson return from PostProcessError and in which order?"
+ },
+ "t_sign_convention": {
+  "idioma_original": "en",
+  "pt": "O que e o fSignConvention no TPZAnalyticSolution / TLaplaceExample1 e quando eu preciso mudar?",
+  "en": "What is fSignConvention in TPZAnalyticSolution / TLaplaceExample1 and when must I change it?"
+ },
+ "t_refpattern": {
+  "idioma_original": "en",
+  "pt": "Preciso inicializar os padroes de refinamento antes de chamar TPZGeoEl::Divide no NeoPZ?",
+  "en": "Do I need to initialize refinement patterns before calling TPZGeoEl::Divide in NeoPZ?"
+ },
+ "t_nos_pendentes": {
+  "idioma_original": "en",
+  "pt": "Depois de um refinamento local, eu mesmo tenho que tratar os nos pendentes numa malha computacional H1 do NeoPZ?",
+  "en": "After local refinement, do I have to handle hanging nodes myself in an H1 NeoPZ computational mesh?"
+ },
+ "t_logger": {
+  "idioma_original": "en",
+  "pt": "Quando o TPZLogger esta disponivel no NeoPZ e como devo escrever o codigo de log para compilar em qualquer build?",
+  "en": "When is TPZLogger available in NeoPZ and how should I write logging code so it compiles on any build?"
+ },
+ "t_fnmatrix": {
+  "idioma_original": "en",
+  "pt": "O que e o TPZFNMatrix e por que os materiais do NeoPZ usam ele dentro do Contribute?",
+  "en": "What is TPZFNMatrix and why do NeoPZ materials use it inside Contribute?"
+ },
+ "t_timer": {
+  "idioma_original": "en",
+  "pt": "Como meco o tempo das etapas de montagem e de solucao num programa NeoPZ?",
+  "en": "How do I measure the time of the assembly and solve steps in a NeoPZ program?"
+ },
+ "c_logger_portatil": {
+  "idioma_original": "en",
+  "pt": "Mostra como colocar log de debug com TPZLogger dentro de uma funcao do NeoPZ de forma que o codigo compile com e sem log4cxx.",
+  "en": "Show how to add debug logging with TPZLogger inside a NeoPZ function so that the code compiles both with and without log4cxx."
+ },
+ "c_timer": {
+  "idioma_original": "en",
+  "pt": "Mostra como medir o tempo de cada nivel de refinamento de um estudo de convergencia do NeoPZ com TPZSimpleTimer e imprimir o tempo em milissegundos.",
+  "en": "Show how to time each refinement level of a NeoPZ convergence study with TPZSimpleTimer and print the time in milliseconds."
+ },
+ "sem_wrapper_gmsh": {
+  "idioma_original": "en",
+  "pt": "O NeoPZ tem alguma classe tipo TPZGmshAPI que encapsula a API C++ do Gmsh para eu criar a malha sem gravar um arquivo .msh?",
+  "en": "Does NeoPZ have a class such as TPZGmshAPI that wraps the Gmsh C++ API so I can create the mesh without writing a .msh file?"
+ },
+ "v_bignumber": {
+  "idioma_original": "en",
+  "pt": "Qual valor de penalidade o TPZMatPoisson usa para impor as condicoes de Dirichlet, e como eu mudo?",
+  "en": "What penalty value does TPZMatPoisson use to impose Dirichlet conditions, and how can I change it?"
+ },
+ "v_tipos_bc": {
+  "idioma_original": "pt",
+  "pt": "quais sao os tipos de condicao de contorno do TPZMatPoisson (o numero do type no CreateBC) e o que o val1 e o val2 significam em cada um?",
+  "en": "What are the boundary condition types of TPZMatPoisson (the type number in CreateBC) and what do val1 and val2 mean in each one?"
+ },
+ "v_variaveis_darcy_misto": {
+  "idioma_original": "en",
+  "pt": "Quais nomes de variavel posso passar para o TPZVTKGenerator para plotar o fluxo e a pressao de um problema com TPZMixedDarcyFlow?",
+  "en": "Which variable names can I pass to TPZVTKGenerator to plot the flux and the pressure of a TPZMixedDarcyFlow problem?"
+ },
+ "v_solucao_no_ponto": {
+  "idioma_original": "pt",
+  "pt": "como eu pego o valor da solucao num ponto (x,y) qualquer da malha depois de resolver? tenho as coordenadas fisicas, nao sei em qual elemento o ponto ta",
+  "en": "How do I get the value of the solution at an arbitrary point (x,y) of the mesh after solving? I have the physical coordinates but I do not know which element contains the point."
+ },
+ "v_solucao_zero": {
+  "idioma_original": "en",
+  "pt": "Resolvi um problema de Poisson com TPZMatPoisson e a solucao da zero em todo lugar. A malha tem 400 elementos e o NEquations() da 441. Quais sao as causas comuns?",
+  "en": "I solved a Poisson problem with TPZMatPoisson and the solution is zero everywhere. The mesh has 400 elements and NEquations() is 441. What are the usual causes?"
+ },
+ "v_erro_include_poisson": {
+  "idioma_original": "en",
+  "pt": "Estou com esse erro de compilacao:\n\nerror: 'TPZMatPoisson' was not declared in this scope; did you mean 'TPZMaterial'?\n   auto *mat = new TPZMatPoisson<STATE>(1, 2);\n\nO que esta faltando?",
+  "en": "I get this compiler error:\n\nerror: 'TPZMatPoisson' was not declared in this scope; did you mean 'TPZMaterial'?\n   auto *mat = new TPZMatPoisson<STATE>(1, 2);\n\nWhat is missing?"
+ },
+ "v_erro_createbc_val2": {
+  "idioma_original": "en",
+  "pt": "Isso nao compila:\n\n```cpp\nTPZFMatrix<STATE> val1(1, 1, 0.), val2(1, 1, 0.);\nauto *bc = mat->CreateBC(mat, -1, 0, val1, val2);\n```\n\nerror: no matching function for call to 'CreateBC'. Por que?",
+  "en": "This does not compile:\n\n```cpp\nTPZFMatrix<STATE> val1(1, 1, 0.), val2(1, 1, 0.);\nauto *bc = mat->CreateBC(mat, -1, 0, val1, val2);\n```\n\nerror: no matching function for call to 'CreateBC'. Why?"
+ },
+ "v_hcurl": {
+  "idioma_original": "en",
+  "pt": "Quais funcoes de criacao eu chamo no TPZCompMesh para ter um espaco de aproximacao H(curl), e quais materiais do NeoPZ usam H(curl)?",
+  "en": "Which create functions must I call on the TPZCompMesh to get an H(curl) approximation space, and which NeoPZ materials use H(curl)?"
+ },
+ "v_condensacao": {
+  "idioma_original": "en",
+  "pt": "O que e condensacao estatica no NeoPZ e como ligo ela num problema misto montado com TPZHDivApproxCreator?",
+  "en": "What is static condensation in NeoPZ and how do I turn it on for a mixed problem built with TPZHDivApproxCreator?"
+ },
+ "v_nao_simetrico": {
+  "idioma_original": "pt",
+  "pt": "pra um problema de conveccao-difusao (matriz nao simetrica) qual matriz estrutural e qual solver direto eu uso no neopz?",
+  "en": "For a convection-diffusion problem (non-symmetric matrix), which structural matrix and which direct solver do I use in NeoPZ?"
+ },
+ "v_elasticidade3d_bc": {
+  "idioma_original": "en",
+  "pt": "No TPZElasticity3D, que tamanhos o val1 e o val2 do CreateBC precisam ter para uma condicao de Dirichlet no deslocamento?",
+  "en": "For TPZElasticity3D, what sizes must val1 and val2 have in CreateBC for a Dirichlet condition on the displacement?"
+ },
+ "v_ordem_integracao": {
+  "idioma_original": "en",
+  "pt": "Como o NeoPZ escolhe a ordem de integracao de um elemento, e como aumento quando minha funcao fonte nao e um polinomio?",
+  "en": "How does NeoPZ choose the integration order in an element, and how do I increase it when my forcing function is not a polynomial?"
+ },
+ "v_hp": {
+  "idioma_original": "en",
+  "pt": "Posso usar ordens polinomiais diferentes em elementos diferentes da mesma malha H1? Como?",
+  "en": "Can I use different polynomial orders in different elements of the same H1 mesh? How?"
+ },
+ "v_neumann_puro": {
+  "idioma_original": "pt",
+  "pt": "meu Poisson so com condicao de Neumann em todo o contorno da erro no ECholesky (matriz nao positiva definida). oque ta errado?",
+  "en": "My Poisson problem with only Neumann conditions on the whole boundary fails in ECholesky (matrix not positive definite). What is wrong?"
+ },
+ "v_vtk_passos": {
+  "idioma_original": "en",
+  "pt": "Numa simulacao transiente quero um arquivo .vtk por passo de tempo com o TPZVTKGenerator. Como faco?",
+  "en": "In a transient simulation I want one .vtk file per time step with TPZVTKGenerator. How do I do it?"
+ },
+ "v_malha_1d": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ completo que resolve -u'' = 1 em [0,1] com u(0) = u(1) = 0 numa malha 1D de 10 elementos e compara o valor calculado em x = 0.5 com o valor exato 0.125.",
+  "en": "Write a complete NeoPZ program that solves -u'' = 1 on [0,1] with u(0) = u(1) = 0 on a 1D mesh with 10 elements and compares the computed value at x = 0.5 with the exact value 0.125."
+ },
+ "v_elasticidade_3d": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ completo de elasticidade linear 3D no cubo unitario com elementos hexaedricos: a face x = 0 engastada, o corpo carregado pelo peso proprio, e o deslocamento gravado em VTK.",
+  "en": "Write a complete NeoPZ program for 3D linear elasticity on the unit cube with hexahedral elements: the face x = 0 is clamped, the body is loaded by its own weight, and the displacement is written to VTK."
+ },
+ "v_placa_tracao": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ completo para uma placa 2D em estado plano de tensao [0,2]x[0,1] engastada no lado esquerdo e puxada com tracao uniforme no lado direito, usando TPZElasticity2D, e imprima o deslocamento horizontal maximo.",
+  "en": "Write a complete NeoPZ program for a 2D plane stress plate [0,2]x[0,1] clamped on the left side and pulled with a uniform traction on the right side, using TPZElasticity2D, and print the maximum horizontal displacement."
+ },
+ "v_cg_jacobi": {
+  "idioma_original": "en",
+  "pt": "Mostra um trecho que resolve o sistema de um TPZLinearAnalysis com gradiente conjugado precondicionado por Jacobi em vez de um solver direto.",
+  "en": "Show a snippet that solves the system of a TPZLinearAnalysis with conjugate gradient preconditioned by Jacobi instead of a direct solver."
+ },
+ "v_funcao_solucao_ponto": {
+  "idioma_original": "en",
+  "pt": "Escreva uma funcao C++ que recebe um TPZCompMesh* com um problema H1 resolvido e um ponto fisico x, e devolve o valor da variavel \"Solution\" em x.",
+  "en": "Write a C++ function that receives a TPZCompMesh* with a solved H1 problem and a physical point x, and returns the value of the \"Solution\" variable at x."
+ },
+ "v_ordem_por_elemento": {
+  "idioma_original": "en",
+  "pt": "Mostra como subir a ordem polinomial para 3 so nos elementos computacionais cujo centro tem x > 0.5, numa malha H1 montada com ordem 1.",
+  "en": "Show how to raise the polynomial order to 3 only in the computational elements whose center has x > 0.5, in an H1 mesh that was built with order 1."
+ },
+ "v_darcy_misto_condensado": {
+  "idioma_original": "en",
+  "pt": "Escreva um programa NeoPZ completo de Darcy misto no quadrado unitario usando TPZHDivApproxCreator e TPZMixedDarcyFlow, com condensacao estatica ligada, e grave o fluxo e a pressao em VTK.",
+  "en": "Write a complete NeoPZ program for mixed Darcy flow on the unit square using TPZHDivApproxCreator and TPZMixedDarcyFlow, with static condensation turned on, and write the flux and the pressure to VTK."
+ },
+ "v_conveccao_difusao": {
+  "idioma_original": "pt",
+  "pt": "escreve um programa completo do neopz pra conveccao-difusao estacionaria 2D -k lap(u) + b.grad(u) = 1 no quadrado unitario, u = 0 na borda, com k = 0.01 e b = (1,0). preciso escrever meu proprio material?",
+  "en": "Write a complete NeoPZ program for steady 2D convection-diffusion -k lap(u) + b.grad(u) = 1 on the unit square, u = 0 on the boundary, with k = 0.01 and b = (1,0). Do I need to write my own material?"
+ },
+ "v_corrigir_bc_esquecida": {
+  "idioma_original": "en",
+  "pt": "A solucao desse codigo da zero em todo lugar. Corrige.\n\n```cpp\nauto *mat = new TPZMatPoisson<STATE>(1, 2);\nmat->SetForcingFunction([](const TPZVec<REAL> &x, TPZVec<STATE> &f){ f[0] = 1.; }, 0);\ncmesh->InsertMaterialObject(mat);\nTPZFMatrix<STATE> val1(1, 1, 0.);\nTPZManVector<STATE, 1> val2 = {0.};\nauto *bc = mat->CreateBC(mat, 2, 0, val1, val2);\ncmesh->AutoBuild();\n```\n\nOs elementos de contorno da malha geometrica tem material id 2.",
+  "en": "The solution of this code is zero everywhere. Fix it.\n\n```cpp\nauto *mat = new TPZMatPoisson<STATE>(1, 2);\nmat->SetForcingFunction([](const TPZVec<REAL> &x, TPZVec<STATE> &f){ f[0] = 1.; }, 0);\ncmesh->InsertMaterialObject(mat);\nTPZFMatrix<STATE> val1(1, 1, 0.);\nTPZManVector<STATE, 1> val2 = {0.};\nauto *bc = mat->CreateBC(mat, 2, 0, val1, val2);\ncmesh->AutoBuild();\n```\n\nThe boundary elements of the geometric mesh have material id 2."
+ },
+ "v_erro_l2_lambda": {
+  "idioma_original": "en",
+  "pt": "Mostra um trecho que calcula o erro L2 de uma solucao do TPZMatPoisson contra a solucao exata u = sin(pi x) sin(pi y), escrita como lambda (sem TLaplaceExample1).",
+  "en": "Show a snippet that computes the L2 error of a TPZMatPoisson solution against the exact solution u = sin(pi x) sin(pi y), written as a lambda (no TLaplaceExample1)."
+ },
+ "v_vtk_por_passo": {
+  "idioma_original": "en",
+  "pt": "Mostra a parte do laco de tempo de um codigo transiente do NeoPZ que grava um arquivo VTK por passo de tempo com o TPZVTKGenerator.",
+  "en": "Show the time loop part of a transient NeoPZ code that writes one VTK file per time step with TPZVTKGenerator."
+ },
+ "v_dominio_l": {
+  "idioma_original": "pt",
+  "pt": "programa completo: Poisson no dominio em L [0,2]x[0,2] menos [1,2]x[1,2], com malha de 3 quadrilaterais criada a mao (nos e elementos), refinada uniformemente 3 vezes, u = 0 no contorno e f = 1.",
+  "en": "Complete program: Poisson on the L-shaped domain [0,2]x[0,2] minus [1,2]x[1,2], with a mesh of 3 quadrilaterals created by hand (nodes and elements), refined uniformly 3 times, u = 0 on the boundary and f = 1."
+ },
+ "v_bignumber_codigo": {
+  "idioma_original": "en",
+  "pt": "Mostra como baixar a penalidade de Dirichlet de uma condicao de contorno do TPZMatPoisson para 1e8 porque minha matriz esta mal condicionada.",
+  "en": "Show how to lower the Dirichlet penalty of a TPZMatPoisson boundary condition to 1e8 because my matrix is badly conditioned."
+ }
+}

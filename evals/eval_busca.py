@@ -20,9 +20,22 @@ Uso:
   uv run evals/eval_busca.py --k-headers 8 --k-examples 6 --k-wiki 5
   uv run evals/eval_busca.py --reranker BAAI/bge-reranker-base
   uv run evals/eval_busca.py --casos v_bignumber,t_timer -v
+  uv run evals/eval_busca.py --idioma en      # todas as perguntas em ingles
+  uv run evals/eval_busca.py --idioma pt      # todas em portugues
+
+--idioma usa evals/traducoes_busca.json: cada pergunta do gabarito escrita nas
+duas linguas (a original e uma traducao feita a mao). "en" simula a rota de
+traduzir a pergunta antes da busca; "pt" mede a busca com usuarios que
+escrevem em portugues, com 60 perguntas em vez das 6 originais.
+
+Cada fato que falta e classificado pela causa:
+  fora_do_indice  nenhum documento do indice tem o fato;
+  nao_recuperado  esta no indice, mas nao entre os candidatos da busca vetorial;
+  cortado         estava entre os candidatos e caiu no rerank (corte de score ou K).
 """
 import argparse
 import datetime
+import statistics
 import json
 import re
 import sys
@@ -87,7 +100,7 @@ GABARITO = {
     "v_hp":                   [r"PRefine"],
     "v_neumann_puro":         [r"ELDLt|\bELU\b"],
     "v_vtk_passos":           [r"SetStep"],
-    "v_malha_1d":             [r"TPZGeoLinear", r"TPZMatPoisson"],
+    "v_malha_1d":             [r"TPZGeoLinear|CreateGeoMesh1D", r"TPZMatPoisson"],
     "v_elasticidade_3d":      [r"TPZElasticity3D", r"CreateGeoMeshOnGrid|TPZGenGrid3D"],
     "v_placa_tracao":         [r"TPZElasticity2D", r"CreateBC"],
     "v_cg_jacobi":            [r"SetCG", r"SetJacobi"],
@@ -110,6 +123,12 @@ def _argumentos():
     p.add_argument("--k-examples", type=int)
     p.add_argument("--k-wiki", type=int)
     p.add_argument("--reranker", help="outro Cross-Encoder do Hugging Face")
+    p.add_argument("--min-headers", type=float, help="corte de score do rerank (headers)")
+    p.add_argument("--min-examples", type=float, help="corte de score do rerank (exemplos)")
+    p.add_argument("--min-wiki", type=float, help="corte de score do rerank (wiki)")
+    p.add_argument("--sem-corte", action="store_true", help="desliga os tres cortes de score")
+    p.add_argument("--idioma", choices=["original", "pt", "en"], default="original",
+                   help="lingua das perguntas (ver evals/traducoes_busca.json)")
     p.add_argument("--casos", help="lista separada por vírgula")
     p.add_argument("--rotulo", default="", help="nome curto da variação, vai no arquivo salvo")
     p.add_argument("-v", "--verboso", action="store_true", help="mostra as fontes de cada caso")
@@ -137,10 +156,49 @@ def _aplicar_variacao(args):
     if args.reranker:
         retrieval.RERANKER_MODEL = args.reranker
         retrieval._reranker_cache = None
+        # Os bge aplicam sigmoide (score 0..1); o ms-marco devolve logits, e os
+        # cortes do config.py estao nessa escala. Pedir logits deixa os scores
+        # comparaveis em forma (nao em valor: cada modelo pede seus cortes).
+        import torch
+        from sentence_transformers import CrossEncoder
+        retrieval._reranker_cache = retrieval._RerankerOrdenado(
+            CrossEncoder(args.reranker, max_length=512, activation_fn=torch.nn.Identity()))
+    sem = -float("inf") if args.sem_corte else None
+    for nome, valor in (("RERANK_MIN_HEADERS", args.min_headers), ("RERANK_MIN_EXAMPLES", args.min_examples),
+                        ("RERANK_MIN_WIKI", args.min_wiki)):
+        valor = sem if sem is not None else valor
+        if valor is not None:
+            setattr(retrieval, nome, valor)
     return {
         "k_headers": retrieval.K_HEADERS, "k_examples": retrieval.K_EXAMPLES,
         "k_wiki": retrieval.K_WIKI, "reranker": retrieval.RERANKER_MODEL,
+        "min_headers": retrieval.RERANK_MIN_HEADERS, "min_examples": retrieval.RERANK_MIN_EXAMPLES,
+        "min_wiki": retrieval.RERANK_MIN_WIKI, "idioma": args.idioma,
     }
+
+
+def _espiar_rerank():
+    """Guarda os candidatos que chegam ao rerank e os scores dados a eles,
+    para saber se um fato que falta foi cortado ali ou nem chegou."""
+    from pipeline import retrieval
+    vistos = []
+    original = retrieval._rerank_docs
+
+    def espiao(pergunta, docs, *a, **k):
+        saida = original(pergunta, docs, *a, **k)
+        vistos.extend((d.page_content, d.metadata.get("rerank_score")) for d in docs)
+        return saida
+    retrieval._rerank_docs = espiao
+    return vistos
+
+
+def _causa(padrao: str, candidatos: list, indice: list) -> str:
+    rx = re.compile(padrao)
+    if any(rx.search(texto) for texto, _ in candidatos):
+        return "cortado"
+    if any(rx.search(texto) for texto in indice):
+        return "nao_recuperado"
+    return "fora_do_indice"
 
 
 def _onde_aparece(padrao: str, partes: dict) -> list:
@@ -157,9 +215,14 @@ def main():
     from pipeline.retrieval import _pergunta_e_explicativa, _recuperar_contexto
 
     variacao = _aplicar_variacao(args)
+    vistos = _espiar_rerank()
+    traducoes = json.loads((RAIZ / "evals" / "traducoes_busca.json").read_text(encoding="utf-8"))
     embeddings = HuggingFaceEmbeddings(model_name=EMBED_MODEL,
                                        encode_kwargs={"normalize_embeddings": True})
     headers_db, examples_db, wiki_db = _carregar_bancos(embeddings)
+    indice = [d for db in (headers_db, examples_db, wiki_db) if db is not None for d in db._documentos]
+    from pipeline.retrieval import _get_reranker
+    _get_reranker()  # carrega antes, para o tempo por consulta nao incluir o load
 
     casos = _carregar_casos()
     if args.casos:
@@ -168,7 +231,10 @@ def main():
 
     resultados = []
     for caso in casos:
-        pergunta = caso["pergunta"]
+        trad = traducoes[caso["nome"]]
+        idioma = trad["idioma_original"] if args.idioma == "original" else args.idioma
+        pergunta = caso["pergunta"] if args.idioma == "original" else trad[args.idioma]
+        vistos.clear()
         t0 = time.monotonic()
         h, e, w, _ = _recuperar_contexto(pergunta, headers_db, examples_db, wiki_db,
                                          explicativa=_pergunta_e_explicativa(pergunta))
@@ -177,17 +243,25 @@ def main():
                   "exemplos": _formatar_contexto([], e, []),
                   "wiki": _formatar_contexto([], [], w)}
         fatos = [{"fato": f, "onde": _onde_aparece(f, partes)} for f in GABARITO[caso["nome"]]]
+        for f in fatos:
+            if not f["onde"]:
+                f["causa"] = _causa(f["fato"], vistos, indice)
+            # melhor score de rerank entre os candidatos que trazem o fato (para calibrar cortes)
+            rx = re.compile(f["fato"])
+            sc = [s for texto, s in vistos if s is not None and rx.search(texto)]
+            f["melhor_score"] = round(max(sc), 3) if sc else None
         achados = sum(bool(f["onde"]) for f in fatos)
         resultados.append({
-            "caso": caso["nome"], "grupo": caso["grupo"], "tipo": caso.get("tipo") or ("programa" if caso.get("programa") else "codigo"),
+            "caso": caso["nome"], "grupo": caso["grupo"], "idioma": idioma, "tipo": caso.get("tipo") or ("programa" if caso.get("programa") else "codigo"),
             "fatos": fatos, "achados": achados, "total": len(fatos),
             "contexto_chars": sum(len(t) for t in partes.values()),
+            "scores_candidatos": sorted((round(s, 3) for _, s in vistos if s is not None), reverse=True),
             "tempo_s": round(tempo, 2),
             "fontes": [Path(d.metadata.get("source", "?")).name for d in h + e + w],
         })
         marca = "✅" if achados == len(fatos) else ("🟡" if achados else "❌")
-        faltam = [f["fato"] for f in fatos if not f["onde"]]
-        print(f"{marca} {caso['nome']:28s} {achados}/{len(fatos)}"
+        faltam = [f"{f['fato']} ({f['causa']})" for f in fatos if not f["onde"]]
+        print(f"{marca} {caso['nome']:28s} {idioma} {achados}/{len(fatos)}"
               + (f"   faltam: {', '.join(faltam)}" if faltam else ""))
         if args.verboso:
             print("     fontes:", ", ".join(resultados[-1]["fontes"]))
@@ -206,7 +280,22 @@ def main():
             if sel:
                 a, t = sum(r["achados"] for r in sel), sum(r["total"] for r in sel)
                 print(f"    {grupo:9s} {tipo:8s} {a}/{t} fatos")
+    for idioma in ("pt", "en"):
+        sel = [r for r in resultados if r["idioma"] == idioma]
+        if sel:
+            a, t = sum(r["achados"] for r in sel), sum(r["total"] for r in sel)
+            print(f"    perguntas {idioma}: {a}/{t} fatos, {sum(r['achados'] == r['total'] for r in sel)}/{len(sel)} casos completos")
+    causas = {}
+    for r in resultados:
+        for f in r["fatos"]:
+            if not f["onde"]:
+                causas[f["causa"]] = causas.get(f["causa"], 0) + 1
+    print(f"  Fatos que faltam, por causa: {causas}")
     print(f"  Contexto médio:    {chars / 1000:.1f} mil caracteres (~{chars / 4000:.1f} mil tokens)")
+    tempos = [r["tempo_s"] for r in resultados]
+    if tempos:
+        print(f"  Tempo por consulta: média {statistics.mean(tempos):.2f} s, mediana {statistics.median(tempos):.2f} s, "
+              f"máx {max(tempos):.2f} s")
     print("=" * 60)
 
     pasta = RAIZ / "logs"
@@ -215,7 +304,8 @@ def main():
     rotulo = f"_{args.rotulo}" if args.rotulo else ""
     saida = pasta / f"eval_busca{rotulo}_{quando}.json"
     saida.write_text(json.dumps({"quando": quando, "variacao": variacao, "fatos_ok": tot_a,
-                                 "fatos_total": tot_f, "casos_completos": completos,
+                                 "fatos_total": tot_f, "casos_completos": completos, "causas": causas,
+                                 "contexto_medio_chars": round(chars), "tempo_mediano_s": statistics.median(tempos) if tempos else None,
                                  "resultados": resultados}, ensure_ascii=False, indent=1),
                      encoding="utf-8")
     print(f"Salvo em {saida}")
