@@ -129,6 +129,9 @@ def _argumentos():
     p.add_argument("--sem-corte", action="store_true", help="desliga os tres cortes de score")
     p.add_argument("--idioma", choices=["original", "pt", "en"], default="original",
                    help="lingua das perguntas (ver evals/traducoes_busca.json)")
+    p.add_argument("--traduzir", action="store_true",
+                   help="passa a pergunta por pipeline/traducao.py como o pipeline faz (chama o LLM "
+                        "uma vez por pergunta em portugues, modo rapido)")
     p.add_argument("--casos", help="lista separada por vírgula")
     p.add_argument("--rotulo", default="", help="nome curto da variação, vai no arquivo salvo")
     p.add_argument("-v", "--verboso", action="store_true", help="mostra as fontes de cada caso")
@@ -223,6 +226,12 @@ def main():
     indice = [d for db in (headers_db, examples_db, wiki_db) if db is not None for d in db._documentos]
     from pipeline.retrieval import _get_reranker
     _get_reranker()  # carrega antes, para o tempo por consulta nao incluir o load
+    from pipeline.traducao import consulta_para_busca, parece_portugues
+    llm = None
+    if args.traduzir:
+        from pipeline import obter_llm
+        llm = obter_llm()
+    variacao["traduzir"] = args.traduzir
 
     casos = _carregar_casos()
     if args.casos:
@@ -236,8 +245,12 @@ def main():
         pergunta = caso["pergunta"] if args.idioma == "original" else trad[args.idioma]
         vistos.clear()
         t0 = time.monotonic()
-        h, e, w, _ = _recuperar_contexto(pergunta, headers_db, examples_db, wiki_db,
-                                         explicativa=_pergunta_e_explicativa(pergunta))
+        consulta, cortes = pergunta, True
+        if llm is not None:
+            consulta, traduzida = consulta_para_busca(pergunta, llm)
+            cortes = traduzida or not parece_portugues(consulta)
+        h, e, w, _ = _recuperar_contexto(consulta, headers_db, examples_db, wiki_db,
+                                         explicativa=_pergunta_e_explicativa(pergunta), cortes=cortes)
         tempo = time.monotonic() - t0
         partes = {"headers": _formatar_contexto(h, [], []),
                   "exemplos": _formatar_contexto([], e, []),
