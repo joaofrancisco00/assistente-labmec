@@ -545,6 +545,11 @@ RESPOSTA_VAZIA_FINAL = ("I could not produce an answer to this question after th
                         "retries. Please ask again, or split the question into smaller parts.")
 
 
+def _eh_timeout(erro: Exception) -> bool:
+    return ("timeout" in type(erro).__name__.lower()
+            or "timed out" in str(erro).lower())
+
+
 def _resposta_vazia(resposta) -> bool:
     """Vazia, só espaço ou só cercas de código sem conteúdo (rodada 7: 4
     respostas vazias passaram na validação e foram entregues)."""
@@ -752,7 +757,12 @@ def gerar_codigo(
             payload = _payload_llm(llm, prompt_txt, system_base)
             try:
                 pedacos = []
-                for pedaco in llm.stream(payload):
+                # O relógio abaixo só confere quando chega um pedaço; com o
+                # thinking calado a conexão fica parada (rodada 8: 2h25 em 23
+                # perguntas). O timeout de rede cobre esse silêncio.
+                limite = ({"timeout": THINKING_LIMITE_S}
+                          if thinking_escalonado and type(llm).__name__ == "ChatOpenAI" else {})
+                for pedaco in llm.stream(payload, **limite):
                     texto = pedaco.content if hasattr(pedaco, "content") else pedaco
                     if isinstance(texto, list):
                         texto = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in texto)
@@ -773,6 +783,10 @@ def gerar_codigo(
                 break
             except Exception as e:
                 erro_str = str(e)
+                if thinking_escalonado and _eh_timeout(e):
+                    tempo_esgotado = True
+                    resposta = ""
+                    break
                 if roteado_local and _api_try < _MAX_RETRIES_API:
                     print(f"  ⚠️  Ollama local indisponível no roteamento híbrido ({e}). Acionando Gemini...")
                     llm = llm_principal

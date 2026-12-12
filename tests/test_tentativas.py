@@ -146,6 +146,43 @@ class TestLimiteThinking(unittest.TestCase):
         self.assertIn("SetElasticity(2.e3", r["resposta"])
         self.assertTrue(r["diagnosticos"][-1]["tempo_esgotado"])
 
+    def test_timeout_de_rede_no_thinking_vira_tentativa_abandonada(self):
+        # Rodada 8: com o thinking calado não chega pedaço nenhum; quem para a
+        # espera é o timeout de rede, que antes derrubava a pergunta inteira.
+        class APITimeoutError(Exception):
+            pass
+
+        class ChatOpenAI:
+            def __init__(self):
+                self.kwargs = []
+
+            def stream(self, prompt, **kw):
+                self.kwargs.append(kw)
+                raise APITimeoutError("Request timed out.")
+                yield  # pragma: no cover
+
+        principal, thinking = _LLM(A1), ChatOpenAI()
+
+        def selecionar(llm, tentativa, *a):
+            return (principal if tentativa == 1 else thinking), False
+
+        r = _gerar(principal, [_comp(ERRO)], _selecionar_llm_tentativa=selecionar,
+                   THINKING_LIMITE_S=7)
+        self.assertEqual(thinking.kwargs, [{"timeout": 7}])
+        self.assertIn("SetElasticity(2.e3", r["resposta"])
+        self.assertTrue(r["diagnosticos"][-1]["tempo_esgotado"])
+
+    def test_erro_que_nao_e_timeout_continua_subindo(self):
+        class ChatOpenAI:
+            def stream(self, prompt, **kw):
+                raise ValueError("chave invalida")
+                yield  # pragma: no cover
+
+        principal, thinking = _LLM(A1), ChatOpenAI()
+        with self.assertRaises(ValueError):
+            _gerar(principal, [_comp(ERRO)],
+                   _selecionar_llm_tentativa=lambda l, t, *a: ((principal if t == 1 else thinking), False))
+
     def test_sem_thinking_nao_ha_limite(self):
         llm = _LLM(A1, A2)
         r = _gerar(llm, [_comp(ERRO), _comp()], THINKING_LIMITE_S=0,

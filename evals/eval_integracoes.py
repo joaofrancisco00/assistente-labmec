@@ -555,8 +555,16 @@ def main():
     for caso in casos:
         print(f"\n{'=' * 60}\n▶ {caso['nome']} ({modo})\n{'=' * 60}")
         inicio = time.time()
-        resultado = (_resultado_da_receita(caso, args.executar) if args.receitas
-                     else gerar(caso["pergunta"]))
+        try:
+            resultado = (_resultado_da_receita(caso, args.executar) if args.receitas
+                         else gerar(caso["pergunta"]))
+        except Exception as e:
+            # Rodada 8: um timeout de rede derrubou a reserva inteira na
+            # pergunta 23, sem salvar nada. O caso conta como falho e segue.
+            print(f"  💥 Erro no caso ({type(e).__name__}: {str(e)[:200]})")
+            resultado = {"resposta": "", "compilacao": {"status": "erro_api"},
+                         "execucao": {"status": "nao_executada"}, "tentativas": None,
+                         "erro": f"{type(e).__name__}: {str(e)[:200]}"}
         resultado = dict(resultado, pergunta=caso["pergunta"])
         checks = {}
         for nome, fn in caso["checks"].items():
@@ -582,6 +590,7 @@ def main():
             "tempo_s": round(time.time() - inicio, 1),
             "modelo": resultado.get("modelo", "desconhecido"),
             "resposta": resultado["resposta"],
+            **({"erro": resultado["erro"]} if resultado.get("erro") else {}),
         })
         if not args.receitas:
             time.sleep(4)  # respiro para o limite da API gratuita
