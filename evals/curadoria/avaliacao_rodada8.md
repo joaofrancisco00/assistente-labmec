@@ -85,7 +85,7 @@ Por tipo (reserva r8, media/mediana/p90/max): teoria 51/26/152/218, snippet 66/5
 
 ## Sugestoes para a rodada 9
 
-1. **Busca bilingue** (ver `analise_projeto.md`): as perguntas em portugues perdem metade dos pontos de todo o eval,
+1. **Busca bilingue** (ver `analise_projeto.md`): as perguntas em portugues (22%) perdem 46% dos pontos de todo o eval,
    e 7 delas chegam ao modelo com contexto vazio.
 2. Teto de tokens (`max_tokens`) na geracao e um detector de repeticao: uma resposta degenerada e falha, nao
    candidata a melhor tentativa.

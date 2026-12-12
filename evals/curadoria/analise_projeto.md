@@ -15,12 +15,15 @@ Com uma pergunta em portugues, o reranker da nota baixa para todos os documentos
 
 | Grupo | Perguntas | Nota r7 | Nota r8 | Pontos perdidos na r8 (5 - nota) |
 |---|---:|---:|---:|---:|
-| Ingles | 68 (74%) | 4.52 | 4.53 | 32 (46%) |
-| Portugues com algum contexto | 17 | 3.63 | — | 21 |
-| Portugues com contexto VAZIO | 7 | 2.54 | — | 16 |
-| **Portugues (total)** | **24 (26%)** | **3.31** | **3.46** | **37 (54%)** |
+| Ingles | 72 (78%) | 4.49 | 4.49 | 36.8 (54%) |
+| Portugues com algum contexto | 13 | 3.54 | 3.75 | 16.2 |
+| Portugues com contexto VAZIO | 7 | 2.54 | 2.82 | 15.2 |
+| **Portugues (total)** | **20 (22%)** | **3.19** | **3.42** | **31.5 (46%)** |
 
-Um quarto das perguntas gera mais da metade dos pontos perdidos. Nas 7 com contexto vazio, o modelo responde de
+(Lingua pelo detector de `pipeline/traducao.py`. A primeira versao desta analise usava um detector
+mais frouxo, que contava 4 perguntas em ingles como portugues: 24 perguntas e 54% dos pontos.)
+
+Um quinto das perguntas gera quase metade dos pontos perdidos. Nas 7 com contexto vazio, o modelo responde de
 memoria e inventa API:
 
 - r_integral_solucao
@@ -44,7 +47,7 @@ recalibrar os cortes. Ha tres formas:
 A traducao resolve os dois estagios de uma vez e nao mexe no indice.
 
 **Como medir sem gastar API.** O `evals/eval_busca.py` mede os fatos encontrados no contexto, de forma
-deterministica. Se as perguntas em portugues chegarem perto do ingles (4.5), o eval inteiro sobe cerca de 0.25.
+deterministica. Se as perguntas em portugues chegarem perto do ingles (4.5), o eval inteiro sobe cerca de 0.2.
 
 ## 2. Robustez da geracao (barato, evita os piores casos)
 

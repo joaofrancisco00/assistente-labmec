@@ -99,6 +99,11 @@ MAX_RETRIES            = 2
 # Rodada 7: tentativas com thinking levaram ate 18 min e acabaram em resposta
 # vazia ou pior. Passado este limite a tentativa e abandonada e fica a melhor.
 THINKING_LIMITE_S      = float(__import__("os").environ.get("THINKING_LIMITE_S", "120"))
+# Teto de tokens gerados por chamada. A maior resposta normal do eval tem ~13
+# mil caracteres (~3,5 mil tokens); o teto e folgado para caber o raciocinio do
+# thinking e so existe para cortar uma saida degenerada (rodada 8: 400 KB de
+# #include repetidos). O detector de repeticao costuma cortar bem antes.
+MAX_TOKENS_RESPOSTA    = int(__import__("os").environ.get("MAX_TOKENS_RESPOSTA", "24000"))
 K_HEADERS              = 4
 K_EXAMPLES             = 4
 EXAMPLE_POOL_MULT      = 6

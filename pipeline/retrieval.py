@@ -290,7 +290,12 @@ def _ordenar_classes_consulta(pergunta: str, classes_citadas: set) -> list:
     return ordem
 
 def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
-                        explicativa: bool = None) -> tuple:
+                        explicativa: bool = None, cortes: bool = True) -> tuple:
+    """`cortes=False` desliga os cortes de score do rerank (só o K fica): os
+    cortes estão calibrados para consultas em inglês e, com a pergunta em
+    português, descartam quase tudo (ver pipeline/traducao.py)."""
+    min_h, min_e, min_w = ((RERANK_MIN_HEADERS, RERANK_MIN_EXAMPLES, RERANK_MIN_WIKI)
+                           if cortes else (None, None, None))
     classes_citadas = find_tpz_classes_in_code(pergunta)
     classes_citadas |= _classes_por_intencao(pergunta)
     classes_ordenadas = _ordenar_classes_consulta(pergunta, classes_citadas)
@@ -303,7 +308,7 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
     )
     h_candidates = _boost_por_classe(_despriorizar_legado(h_pool), classes_citadas, "classe")
     h_reranked = _rerank_docs(pergunta, h_candidates, K_HEADERS,
-                              RERANK_MIN_HEADERS, "headers")
+                              min_h, "headers")
     h_docs = _dedup_docs(garantidos + h_reranked)[:K_HEADERS]
 
     pool_examples = max(K_EXAMPLES * EXAMPLE_POOL_MULT, K_EXAMPLES)
@@ -312,7 +317,7 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
     )
     e_candidates = _boost_por_classe(_despriorizar_legado(e_pool), classes_citadas, "classes_usadas")
     e_docs = _rerank_docs(pergunta, e_candidates, K_EXAMPLES,
-                          RERANK_MIN_EXAMPLES, "exemplos")
+                          min_e, "exemplos")
 
     w_docs = []
     if wiki_db is not None:
@@ -339,7 +344,7 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
                 receita_explicativa = melhor[:1]
         w_boosted = _boost_por_classe(w_pool, classes_citadas, "classes_usadas")
         w_reranked = _rerank_docs(pergunta, w_boosted, K_WIKI * 3,
-                                  RERANK_MIN_WIKI, "wiki") # Corte antes da reserva de conceitos
+                                  min_w, "wiki") # Corte antes da reserva de conceitos
         w_docs = _reservar_vagas_conceitos(w_reranked, K_WIKI, K_WIKI_CONCEITOS)
         receita_classe = _receita_da_classe_rara(wiki_db, pergunta, find_tpz_classes_in_code(pergunta))
         w_docs = _dedup_docs(cards_garantidos + receita_classe + receita_explicativa + w_docs)

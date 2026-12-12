@@ -4,6 +4,7 @@ import os
 import queue
 import re
 import threading
+import zlib
 import time
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from .config import (
     TEMPERATURE,
     MAX_RETRIES,
     THINKING_LIMITE_S,
+    MAX_TOKENS_RESPOSTA,
     K_HEADERS,
     K_EXAMPLES,
     EXAMPLE_POOL_MULT,
@@ -157,7 +159,8 @@ from .cpp_parser import (
 
 from .health_check import run_health_check
 from .context import PipelineContext
-from .limpeza import limpar_vazamentos
+from .limpeza import limpar_vazamentos, remover_duvidas_de_api
+from .traducao import consulta_para_busca, parece_portugues
 from .esqueleto import detectar_esqueleto, mensagem_retry as _mensagem_esqueleto
 
 
@@ -543,6 +546,10 @@ def _resultado_de(v: dict, valido: bool, fontes, tentativas: int,
 _CERCA_ABRE_RE = re.compile(r"```[^\n]*")
 MENSAGEM_VAZIA = ("The answer was empty. Write the complete answer: the direct answer "
                   "first and, if code was requested, the full code block.")
+MENSAGEM_DEGENERADA = ("The previous answer got stuck repeating the same lines over and over. "
+                       "Write the complete answer once, without repeating any line.")
+_JANELA_REPETICAO = 6000
+_RAZAO_REPETICAO = 0.10
 RESPOSTA_VAZIA_FINAL = ("I could not produce an answer to this question after the automatic "
                         "retries. Please ask again, or split the question into smaller parts.")
 
@@ -581,6 +588,17 @@ def _com_prazo(fluxo, prazo: float):
 def _eh_timeout(erro: Exception) -> bool:
     return ("timeout" in type(erro).__name__.lower()
             or "timed out" in str(erro).lower())
+
+
+def _resposta_degenerada(texto) -> bool:
+    """Saída presa num laço (rodada 8: a mesma linha de #include 3.700 vezes).
+    Mede quanto os últimos 6 mil caracteres comprimem: texto repetido cai para
+    ~0,01 da razão; a resposta normal mais repetitiva de todas as rodadas
+    (material_multifisico, código com muitos blocos parecidos) fica em ~0,30."""
+    if not texto or len(texto) < _JANELA_REPETICAO:
+        return False
+    trecho = texto[-_JANELA_REPETICAO:].encode("utf-8")
+    return len(zlib.compress(trecho)) / len(trecho) < _RAZAO_REPETICAO
 
 
 def _resposta_vazia(resposta) -> bool:
@@ -636,7 +654,9 @@ def _anotar_falha_final(resultado: dict) -> dict:
         # (chamada comentada, TODO, função que só devolve nullptr).
         motivo = "is incomplete: some steps are placeholders (" + "; ".join(resultado["esqueleto"][:2]) + ")"
     elif resultado.get("valido", True):
-        return resultado
+        resposta = resultado.get("resposta")
+        limpa = remover_duvidas_de_api(resposta)
+        return resultado if limpa == resposta else dict(resultado, resposta=limpa)
     # Rodada 7: a última tentativa falhou na checagem de nomes ou numa regra
     # de uso e nunca chegou a compilar — saía sem aviso nenhum.
     elif nomes_invalidos:
@@ -732,9 +752,11 @@ def gerar_codigo(
         consulta = f"{perg_ant}{sufixo_cls}\n{pergunta}"
     t0_rec = time.monotonic()
     eh_explicativa = _pergunta_e_explicativa(pergunta)
+    consulta, traduzida = consulta_para_busca(consulta, llm)
     h_docs, e_docs, w_docs, fontes = _recuperar_contexto(
         consulta, headers_db, examples_db, wiki_db,
         explicativa=eh_explicativa,
+        cortes=traduzida or not parece_portugues(consulta),
     )
     t_recuperacao = round(time.monotonic() - t0_rec, 3)
 
@@ -777,6 +799,7 @@ def gerar_codigo(
 
         t0_llm = time.monotonic()
         tempo_esgotado = False
+        degenerada = False
         _MAX_RETRIES_API = 3
         llm_tentativa = llm
         fallback_local = False
@@ -796,6 +819,7 @@ def gerar_codigo(
                 limite = ({"timeout": THINKING_LIMITE_S}
                           if thinking_escalonado and type(llm).__name__ == "ChatOpenAI" else {})
                 fluxo = llm.stream(payload, **limite)
+                gerado, proxima_checagem, cauda = 0, _JANELA_REPETICAO, ""
                 if thinking_escalonado:
                     # Nem o relógio por pedaço nem o timeout de rede bastam: o
                     # servidor manda keep-alive sem conteúdo (rodada 8: 994 s
@@ -811,6 +835,13 @@ def gerar_codigo(
                     texto = str(texto)
                     pedacos.append(texto)
                     _emitir(on_evento, "token", texto)
+                    gerado += len(texto)
+                    cauda = (cauda + texto)[-_JANELA_REPETICAO:]
+                    if gerado >= proxima_checagem:
+                        proxima_checagem = gerado + 2000
+                        if _resposta_degenerada(cauda):
+                            degenerada = True
+                            break
                     if thinking_escalonado and time.monotonic() - t0_llm > THINKING_LIMITE_S:
                         tempo_esgotado = True
                         break
@@ -853,6 +884,10 @@ def gerar_codigo(
                         continue
                 raise
         t_llm = round(time.monotonic() - t0_llm, 3)
+        if degenerada or _resposta_degenerada(resposta):
+            print(f"  ⚠️  Resposta degenerada (repetindo as mesmas linhas, {len(resposta or '')} caracteres) "
+                  "— descartada, conta como falha.")
+            degenerada, resposta = True, ""
         if tempo_esgotado:
             print(f"  ⏱️  Tentativa {tentativa} com thinking passou de {THINKING_LIMITE_S:.0f}s "
                   "— abandonada; fica a melhor tentativa anterior.")
@@ -866,9 +901,11 @@ def gerar_codigo(
 
         v = _verificar_resposta(resposta, **recursos, pergunta=pergunta, on_evento=on_evento)
         if _resposta_vazia(v["resposta"]):
-            print("  ⚠️  Resposta vazia — conta como falha.")
+            if not degenerada:
+                print("  ⚠️  Resposta vazia — conta como falha.")
             v = dict(v, nomes_ok=False, valido=False,
-                     erros_semanticos=list(v["erros_semanticos"] or []) + [MENSAGEM_VAZIA])
+                     erros_semanticos=list(v["erros_semanticos"] or [])
+                     + [MENSAGEM_DEGENERADA if degenerada else MENSAGEM_VAZIA])
         resposta = v["resposta"]
         resposta_anterior = resposta  # código pós-correção: o próximo retry deve EDITAR isto
         classes_alucinadas = v["alucinacoes"]
@@ -1017,6 +1054,7 @@ def obter_llm():
                 api_key=os.environ["LLM_API_KEY"],
                 temperature=TEMPERATURE,
                 max_retries=0,
+                max_tokens=MAX_TOKENS_RESPOSTA,
             )
             if base_url:
                 kwargs["base_url"] = base_url
@@ -1031,6 +1069,7 @@ def obter_llm():
                 base_url=base_url,
                 temperature=TEMPERATURE,
                 max_retries=0,
+                max_tokens=MAX_TOKENS_RESPOSTA,
             )
             if not thinking and modelo.startswith(("nvidia/nemotron", "minimaxai/", "z-ai/")):
                 kwargs["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}

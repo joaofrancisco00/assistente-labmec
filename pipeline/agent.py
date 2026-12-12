@@ -6,6 +6,7 @@ from .config import OLLAMA_MODEL
 from .context import PipelineContext
 from .prompt import _formatar_contexto
 from .retrieval import _recuperar_contexto
+from .traducao import consulta_para_busca, parece_portugues
 from .validation import _resposta_contem_codigo
 
 def _resultado_sem_verificacao(resposta: str, fontes: set, llm=None) -> dict:
@@ -50,8 +51,10 @@ def gerar_codigo_agente(pergunta: str, ctx: PipelineContext, historico: list = N
 
     if on_evento:
         on_evento("status", "🔎 Retrieving NeoPZ context for the agent...")
+    consulta, traduzida = consulta_para_busca(pergunta, llm)
     h_docs, e_docs, w_docs, fontes = _recuperar_contexto(
-        pergunta, ctx.headers_db, ctx.examples_db, ctx.wiki_db)
+        consulta, ctx.headers_db, ctx.examples_db, ctx.wiki_db,
+        cortes=traduzida or not parece_portugues(consulta))
     contexto = _formatar_contexto(h_docs, e_docs, w_docs)
 
     prompt = ChatPromptTemplate.from_messages([
