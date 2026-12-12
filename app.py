@@ -273,8 +273,15 @@ try:
 except Exception as _e:
     print(f"⚠️  Botões de feedback indisponíveis nesta versão do Gradio: {_e}")
 
+def _login():
+    """Login opcional (ex.: Space público): só liga com APP_USUARIO e APP_SENHA."""
+    import os
+    usuario, senha = os.environ.get("APP_USUARIO"), os.environ.get("APP_SENHA")
+    return (usuario, senha) if usuario and senha else None
+
+
 if __name__ == "__main__":
     demo.queue(default_concurrency_limit=1).launch(
-        server_name="0.0.0.0", server_port=7860, theme=_theme,
+        server_name="0.0.0.0", server_port=7860, theme=_theme, auth=_login(),
     )
 
