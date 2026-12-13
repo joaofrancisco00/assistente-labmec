@@ -140,3 +140,35 @@ def limpar_vazamentos(resposta: str) -> str:
     limpo = "".join(saida)
     limpo = re.sub(r"\n{3,}", "\n\n", limpo).strip()
     return limpo + ("\n" if resposta.endswith("\n") else "") if limpo else resposta
+
+
+# Dúvida sobre a FORMA da API ("I am not sure whether X is public / takes the
+# order as 2nd argument / is declared in Y.h"). Rodada 8: 15 de 122 respostas,
+# quase sempre sobre nomes que a validação já tinha confirmado. Quando a
+# resposta passou na validação (e compilou, se era compilável), a dúvida é
+# ruído e sai; dúvida sobre COMPORTAMENTO (convenção de sinal, o que um método
+# exige da malha) fica.
+_DUVIDA_RE = re.compile(
+    r"(?:(?<=\n)|^|(?<=[.!?)])[ \t]+)[ \t]*(?:\*\*[^*\n]{1,30}:?\*\*:?[ \t]*)?"
+    r"(?:I\s+am|I['’]m)\s+not\s+(?:sure|certain)\s+(?:whether|if|which|how)\b"
+    r"(?:`[^`\n]*`|[^.`\n]|\.(?=[\w/]))*\.?[ \t]*",
+    re.IGNORECASE)
+_FORMA_DA_API_RE = re.compile(
+    r"\b(?:public|private|protected|declared|accessor|getter|setter|signature|overload|"
+    r"argument|parameter|takes|returns?\s+a\s+(?:reference|value|pointer)|include\s+path|header|"
+    r"inherited|member|method\s+of|exposes|is\s+a\s+(?:static|virtual))\b",
+    re.IGNORECASE)
+
+
+def remover_duvidas_de_api(resposta: str) -> str:
+    """Tira as frases "I am not sure whether ..." sobre a forma da API, só na
+    prosa. Chamar apenas para respostas que passaram na validação."""
+    if not resposta or "not sure" not in resposta.lower() and "not certain" not in resposta.lower():
+        return resposta
+    partes = _CERCA_RE.split(resposta)
+    for i, parte in enumerate(partes):
+        if not parte.startswith("```"):
+            partes[i] = _DUVIDA_RE.sub(
+                lambda m: "" if _FORMA_DA_API_RE.search(m.group(0)) else m.group(0), parte)
+    limpo = re.sub(r"\n{3,}", "\n\n", "".join(partes)).strip()
+    return limpo + ("\n" if resposta.endswith("\n") else "") if limpo else resposta

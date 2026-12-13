@@ -67,6 +67,9 @@ except ImportError:
 # ── Configurações ──────────────────────────────────────────────────────────────
 NVIDIA_BASE_URL        = "https://integrate.api.nvidia.com/v1"
 NVIDIA_MODEL           = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+# Opção "precisa" do app: na comparação da reserva (evals/curadoria/comparacao_modelos.md)
+# o Kimi tirou 4.89 contra ~3.85 do nemotron, mas com mediana de 212 s por resposta.
+NVIDIA_MODEL_PRECISO   = __import__("os").environ.get("NVIDIA_MODEL_PRECISO", "moonshotai/kimi-k3.1-pro")
 GEMINI_MODEL           = "gemini-3.6-flash"
 OLLAMA_MODEL           = "qwen2.5-coder:7b"
 
@@ -99,6 +102,11 @@ MAX_RETRIES            = 2
 # Rodada 7: tentativas com thinking levaram ate 18 min e acabaram em resposta
 # vazia ou pior. Passado este limite a tentativa e abandonada e fica a melhor.
 THINKING_LIMITE_S      = float(__import__("os").environ.get("THINKING_LIMITE_S", "120"))
+# Teto de tokens gerados por chamada. A maior resposta normal do eval tem ~13
+# mil caracteres (~3,5 mil tokens); o teto e folgado para caber o raciocinio do
+# thinking e so existe para cortar uma saida degenerada (rodada 8: 400 KB de
+# #include repetidos). O detector de repeticao costuma cortar bem antes.
+MAX_TOKENS_RESPOSTA    = int(__import__("os").environ.get("MAX_TOKENS_RESPOSTA", "24000"))
 K_HEADERS              = 4
 K_EXAMPLES             = 4
 EXAMPLE_POOL_MULT      = 6

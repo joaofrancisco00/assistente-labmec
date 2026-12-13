@@ -35,6 +35,9 @@ class PipelineContext:
     enum_values_index: dict = field(default_factory=dict)
     inheritance_index: dict = field(default_factory=dict)
     class_namespace_index: dict = field(default_factory=dict)
+    # LLM rápido para tarefas curtas (tradução da consulta da busca) quando
+    # `llm` é um modelo lento, como a opção "precisa" do app.
+    llm_rapido: object | None = None
 
     @classmethod
     def load(cls) -> PipelineContext:

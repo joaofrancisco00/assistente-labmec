@@ -6,6 +6,7 @@ Rodar:  uv run python -m unittest tests.test_tentativas -v
 """
 import io
 import sys
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -146,6 +147,79 @@ class TestLimiteThinking(unittest.TestCase):
         self.assertIn("SetElasticity(2.e3", r["resposta"])
         self.assertTrue(r["diagnosticos"][-1]["tempo_esgotado"])
 
+    def test_timeout_de_rede_no_thinking_vira_tentativa_abandonada(self):
+        # Rodada 8: com o thinking calado não chega pedaço nenhum; quem para a
+        # espera é o timeout de rede, que antes derrubava a pergunta inteira.
+        class APITimeoutError(Exception):
+            pass
+
+        class ChatOpenAI:
+            def __init__(self):
+                self.kwargs = []
+
+            def stream(self, prompt, **kw):
+                self.kwargs.append(kw)
+                raise APITimeoutError("Request timed out.")
+                yield  # pragma: no cover
+
+        principal, thinking = _LLM(A1), ChatOpenAI()
+
+        def selecionar(llm, tentativa, *a):
+            return (principal if tentativa == 1 else thinking), False
+
+        r = _gerar(principal, [_comp(ERRO)], _selecionar_llm_tentativa=selecionar,
+                   THINKING_LIMITE_S=7)
+        self.assertEqual(thinking.kwargs, [{"timeout": 7}])
+        self.assertIn("SetElasticity(2.e3", r["resposta"])
+        self.assertTrue(r["diagnosticos"][-1]["tempo_esgotado"])
+
+    def test_fluxo_calado_e_cortado_pelo_prazo_de_parede(self):
+        # Rodada 8: keep-alive sem conteúdo segura a conexão; nem o relógio
+        # por pedaço nem o timeout de rede disparam (994 s com limite de 120 s).
+        import time as _t
+
+        class Calado:
+            def __init__(self):
+                self.prompts = []
+
+            def stream(self, prompt, **kw):
+                self.prompts.append(prompt)
+                threading.Event().wait(3)  # time.sleep está dublado em _gerar
+                yield INVENTADA
+
+        principal, thinking = _LLM(A1), Calado()
+
+        def selecionar(llm, tentativa, *a):
+            return (principal if tentativa == 1 else thinking), False
+
+        t0 = _t.monotonic()
+        r = _gerar(principal, [_comp(ERRO)], _selecionar_llm_tentativa=selecionar,
+                   THINKING_LIMITE_S=0.3)
+        self.assertLess(_t.monotonic() - t0, 2.5)
+        self.assertIn("SetElasticity(2.e3", r["resposta"])
+        self.assertTrue(r["diagnosticos"][-1]["tempo_esgotado"])
+
+    def test_com_prazo_repassa_pedacos_e_erros(self):
+        import time as _t
+        self.assertEqual(list(pipeline._com_prazo(iter("abc"), _t.monotonic() + 5)), ["a", "b", "c"])
+
+        def quebra():
+            yield "a"
+            raise ValueError("x")
+        with self.assertRaises(ValueError):
+            list(pipeline._com_prazo(quebra(), _t.monotonic() + 5))
+
+    def test_erro_que_nao_e_timeout_continua_subindo(self):
+        class ChatOpenAI:
+            def stream(self, prompt, **kw):
+                raise ValueError("chave invalida")
+                yield  # pragma: no cover
+
+        principal, thinking = _LLM(A1), ChatOpenAI()
+        with self.assertRaises(ValueError):
+            _gerar(principal, [_comp(ERRO)],
+                   _selecionar_llm_tentativa=lambda l, t, *a: ((principal if t == 1 else thinking), False))
+
     def test_sem_thinking_nao_ha_limite(self):
         llm = _LLM(A1, A2)
         r = _gerar(llm, [_comp(ERRO), _comp()], THINKING_LIMITE_S=0,
@@ -206,3 +280,69 @@ class TestFraseAssinatura(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _LLMRepetindo:
+    """Fluxo em pedaços pequenos: a 1a chamada entra num laço de #include
+    (rodada 8, r_viga_gravidade); as seguintes devolvem A1."""
+    def __init__(self, pedacos=20000):
+        self.chamadas = 0
+        self.consumidos = 0
+        self.pedacos = pedacos
+
+    def stream(self, prompt):
+        self.chamadas += 1
+        if self.chamadas == 1:
+            yield "```cpp\n"
+            for _ in range(self.pedacos):
+                self.consumidos += 1
+                yield '#include "pzgmesh.h"\n'
+        else:
+            yield A1
+
+
+class TestRespostaDegenerada(unittest.TestCase):
+    def test_deteccao(self):
+        repetida = "Code:\n```cpp\n" + '#include "pzgmesh.h"\n#include "pzcmesh.h"\n' * 400
+        self.assertTrue(pipeline._resposta_degenerada(repetida))
+        self.assertFalse(pipeline._resposta_degenerada('#include "pzgmesh.h"\n' * 50))  # curta
+        variada = "\n".join(f"node[{i}] = {{{i * 0.137:.4f}, {i * 1.91 % 7:.3f}}}; // n{i}" for i in range(400))
+        self.assertFalse(pipeline._resposta_degenerada(variada))
+
+    def test_laco_e_cortado_cedo_e_nao_vira_a_melhor(self):
+        llm = _LLMRepetindo()
+        r = _gerar(llm, [_comp()])
+        self.assertLess(llm.consumidos, 2000)  # cortou nos primeiros ~8 mil caracteres
+        self.assertNotIn('#include "pzgmesh.h"\n#include "pzgmesh.h"', r["resposta"])
+        self.assertIn("SetElasticity(2.e3", r["resposta"])
+        self.assertEqual(r["tentativas"], 2)
+
+
+class TestBlocoNaoCpp(unittest.TestCase):
+    def test_so_bash_nao_e_codigo(self):
+        # Rodada 8 (r_erro_link): só um comando g++; a prosa cita classes, e a
+        # checagem de headers rodava sobre ela e dava aviso falso.
+        resposta = ("You are missing the library; `TPZMatPoisson<double>::TPZMatPoisson(int, int)` "
+                    "lives in it.\n\n```bash\ng++ main.cpp -lneopz -o main\n```\n")
+        self.assertFalse(pipeline._resposta_contem_codigo(resposta))
+        self.assertTrue(pipeline._resposta_contem_codigo("```\nTPZGeoMesh *g = new TPZGeoMesh;\n```"))
+
+
+class TestDuvidaDeApi(unittest.TestCase):
+    def test_sai_duvida_sobre_forma_da_api_em_resposta_valida(self):
+        texto = ("Call `PRefine(int)` and then `ExpandSolution()`. "
+                 "I am not sure whether `PRefine` is declared on `TPZInterpolationSpace`.\n")
+        r = pipeline._anotar_falha_final({"resposta": texto, "valido": True})
+        self.assertEqual(r["resposta"], "Call `PRefine(int)` and then `ExpandSolution()`.\n")
+
+    def test_duvida_de_comportamento_fica(self):
+        texto = ("Positive means outward flux. I am not sure whether `ContributeBC` applies any "
+                 "sign convention internally.\n")
+        r = pipeline._anotar_falha_final({"resposta": texto, "valido": True})
+        self.assertEqual(r["resposta"], texto)
+
+    def test_resposta_invalida_nao_e_tocada(self):
+        texto = "```cpp\nint x;\n```\nI am not sure whether `f` takes two arguments.\n"
+        r = pipeline._anotar_falha_final({"resposta": texto, "valido": False,
+                                          "compilacao": {"status": "erros"}})
+        self.assertIn("not sure", r["resposta"])

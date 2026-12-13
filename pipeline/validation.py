@@ -62,7 +62,11 @@ _INLINE_BACKTICK_RE = re.compile(r"`[^`\n]+`")
 
 def _resposta_contem_codigo(resposta: str) -> bool:
     if "```" in resposta:
-        return True
+        # Só blocos C++ (ou sem linguagem) contam: uma resposta com apenas um
+        # bloco ```bash caía no fallback de _somente_codigo, que valida a prosa
+        # inteira — e a prosa cita classes sem #include (rodada 8: aviso falso
+        # de "wrong headers" em r_erro_link, que só tinha o comando g++).
+        return bool(_extrair_blocos_codigo(resposta))
     # Sem bloco fenced, citações em crase inline na prosa (ex.: `#include "..."`,
     # `TPZDarcyFlow(int id, int dim)`) são documentação em Markdown, não código.
     sem_inline = _INLINE_BACKTICK_RE.sub(" ", resposta)
