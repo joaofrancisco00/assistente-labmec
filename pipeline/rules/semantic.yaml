@@ -74,6 +74,16 @@ rules:
     incompativel_com: '\bTPZHybridDarcyFlow\b|\bTPZMixedDarcyFlow\b'
     aviso: "The request is for Darcy in the H1 space: use TPZDarcyFlow (include \"DarcyFlow/TPZDarcyFlow.h\") on a single continuous mesh. TPZHybridDarcyFlow and TPZMixedDarcyFlow are for combined/mixed spaces."
 
+  # CreateGeoMeshOnGrid cria os contornos 2D na ordem baixo, direita, cima,
+  # esquerda (TPZGeoMeshTools.cpp). O Fast escreve {dominio, Left, Right,
+  # Bottom, Top} com frequencia e a condicao cai no lado errado sem erro
+  # nenhum: so acusa quando um id com nome de lado esta na posicao de outro.
+  - nome: "CreateGeoMeshOnGrid - boundary order bottom, right, top, left"
+    padrao: '\bCreateGeoMeshOnGrid\b'
+    requer: null
+    incompativel_com: '(?i)(?:=|\(|\bmat_?ids?)\s*\{\s*\w+\s*,\s*(?:(?:(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:bottom|inferior|baixo|base))\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:right|direit))\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:top|superior|topo|cima))\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:left|esquerd))\w+))\s*\}'
+    aviso: "TPZGeoMeshTools::CreateGeoMeshOnGrid assigns the 2D boundary ids in the order bottom (y = min), right (x = max), top (y = max), left (x = min): matIds = {domain, bottom, right, top, left}. A boundary id named after one side is in the slot of another side, so its condition is applied on the wrong boundary. Reorder matIds (e.g. {EDomain, EBCBottom, EBCRight, EBCTop, EBCLeft})."
+
   - nome: "Request for 1D - no CreateGeoMeshOnGrid"
     pergunta: '(?i)\b1\s*-?\s*d\b|one[- ]dimensional|unidimensional'
     padrao: null

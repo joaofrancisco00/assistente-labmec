@@ -325,6 +325,18 @@ class TestRegrasSemanticas(unittest.TestCase):
                  "cmesh->BuildMultiphysicsSpace(active, meshvec);")
         self.assertNotIn("BuildMultiphysicsSpace", self._avisos(certo))
 
+    def test_ordem_dos_contornos_do_grid(self):
+        # CreateGeoMeshOnGrid: baixo, direita, cima, esquerda
+        grid = "TPZGeoMeshTools::CreateGeoMeshOnGrid(2, minX, maxX, matIds, nDivs, t, true);\n"
+        errada = grid + "const TPZManVector<int, 5> matIds = {EDomain, EBCLeft, EBCRight, EBCBottom, EBCTop};"
+        certa = grid + "const TPZManVector<int, 5> matIds = {EDomain, EBCBottom, EBCRight, EBCTop, EBCLeft};"
+        neutra = grid + ("enum EMatid { ENone, EDomain, EPressureLeft, EPressureRight, ENoFlow };\n"
+                         "const TPZManVector<int, 5> matIds = {EDomain, EBC, EBC, EBC, EBC};")
+        aviso = "bottom (y = min)"
+        self.assertTrue(any(aviso in a for a in validar_semantica(errada)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(certa)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(neutra)))
+
     def test_include_do_gmsh_esquecido_e_corrigido(self):
         from pipeline.correction import _incluir_header_gmsh
         resp = ("Program:\n\n```cpp\n#include \"pzgmesh.h\"\n\nint main() {\n"
