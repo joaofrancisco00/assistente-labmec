@@ -291,11 +291,13 @@ demo = gr.ChatInterface(
         "checked against the real source code, and the code also goes through "
         "the g++ compiler. The footer shows the detailed validation result."
     ),
+    # Com additional_inputs o Gradio exige cada exemplo como lista
+    # (mensagem, depois os valores dos inputs extras; os omitidos ficam no padrão).
     examples=[
-        "Create a 2D geometric mesh using TPZGeoMeshTools and then a computational mesh with TPZCompMesh to solve a Poisson problem. Show the complete code with all the necessary includes.",
-        "Write complete C++ code with NeoPZ to solve a 2D linear elasticity problem, with all the necessary includes.",
-        "Write complete C++ code with NeoPZ to solve a 2D Darcy problem in the mixed formulation (flux and pressure), with all the necessary includes.",
-        "What is the TPZGeoMesh class and what is it for?",
+        ["Create a 2D geometric mesh using TPZGeoMeshTools and then a computational mesh with TPZCompMesh to solve a Poisson problem. Show the complete code with all the necessary includes."],
+        ["Write complete C++ code with NeoPZ to solve a 2D linear elasticity problem, with all the necessary includes."],
+        ["Write complete C++ code with NeoPZ to solve a 2D Darcy problem in the mixed formulation (flux and pressure), with all the necessary includes."],
+        ["What is the TPZGeoMesh class and what is it for?"],
     ],
     additional_inputs=[
         gr.Checkbox(label="Use Autonomous Agent (the LLM searches and compiles the code on its own before answering; requires Gemini — with the local model the standard pipeline is used)", value=False),
