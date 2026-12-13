@@ -109,6 +109,13 @@ rules:
     aviso: "Do NOT call cmesh->EvaluateError(...) directly (it aborts at runtime with DebugStop unless ElementSolution and error vector sizes are manually synchronized). Always compute exact L2/H1 errors through TPZLinearAnalysis: an.SetExact(exactSol, pOrder); TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);"
 
   # ── Integrações com bibliotecas externas (Gmsh, nlohmann::json, Eigen3, METIS/LAPACK/MUMPS) ──
+  - nome: "Pardiso/MUMPS - chosen by the sparse structural matrix"
+    pergunta: '(?i)pardiso|\bmkl\b|mumps'
+    padrao: '\bSetDirect\s*\('
+    requer: '\bTPZS?SpStructMatrix(?:Mumps)?\b'
+    incompativel_com: null
+    aviso: "Pardiso (MKL) and MUMPS are not a SetDirect option: they are the matrix created by the sparse structural matrix. Use TPZSSpStructMatrix<STATE> (symmetric, ELDLt/ECholesky) or TPZSpStructMatrix<STATE> (non-symmetric, ELU), or TPZSSpStructMatrixMumps/TPZSpStructMatrixMumps, guarded by #ifdef PZ_USING_MKL / PZ_USING_MUMPS with TPZSkylineStructMatrix as fallback. With TPZSkylineStructMatrix, SetDirect never calls Pardiso."
+
   - nome: "Gmsh API - synchronize before physical groups"
     padrao: 'gmsh::model::(?:geo|occ)::add'
     requer: 'gmsh::model::(?:geo|occ)::synchronize'

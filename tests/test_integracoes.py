@@ -288,6 +288,18 @@ class TestRegrasSemanticas(unittest.TestCase):
         certo = "#include <gmsh.h>\nint main(){ gmsh::initialize(); gmsh::open(\"a.msh\"); gmsh::finalize(); }"
         self.assertNotIn("initialize", self._avisos(certo))
 
+    def test_pardiso_so_com_matriz_esparsa(self):
+        pergunta = "Write a snippet that uses Pardiso (MKL) as the sparse direct solver"
+        errado = ("#ifdef PZ_USING_MKL\nTPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n"
+                  "TPZStepSolver<STATE> s; s.SetDirect(ELDLt); an.SetSolver(s);")
+        self.assertIn("structural matrix", " | ".join(validar_semantica(bloco(errado), pergunta)))
+        certo = ("#ifdef PZ_USING_MKL\nTPZSSpStructMatrix<STATE> strmat(cmesh);\n#else\n"
+                 "TPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n"
+                 "TPZStepSolver<STATE> s; s.SetDirect(ELDLt); an.SetSolver(s);")
+        self.assertEqual(validar_semantica(bloco(certo), pergunta), [])
+        # Sem falar de Pardiso/MKL/MUMPS na pergunta, skyline + SetDirect e normal
+        self.assertEqual(validar_semantica(bloco(errado), "Write the code"), [])
+
     def test_json_parse_do_nome_do_arquivo(self):
         av = self._avisos('auto j = nlohmann::json::parse("problem.json");')
         self.assertIn("std::ifstream", av)

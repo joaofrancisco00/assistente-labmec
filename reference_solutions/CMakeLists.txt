@@ -91,3 +91,8 @@ foreach(alvo_fonte
     target_link_libraries(${alvo} PRIVATE NeoPZ::pz)
     target_include_directories(${alvo} PRIVATE ${PZ_INCLUDE_DIRS})
 endforeach()
+
+# ── Solver esparso direto: Pardiso (MKL) / MUMPS com fallback (task 24) ──────
+add_executable(pardiso_sparse task_24_pardiso_sparse/pardiso_sparse.cpp)
+target_link_libraries(pardiso_sparse PRIVATE NeoPZ::pz)
+target_include_directories(pardiso_sparse PRIVATE ${PZ_INCLUDE_DIRS})
