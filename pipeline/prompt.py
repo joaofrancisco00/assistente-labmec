@@ -5,7 +5,9 @@ from pathlib import Path
 from .config import INCLUDES_LIXO_CONHECIDOS
 from .correction import _sugerir_correcoes
 from .cpp_parser import find_tpz_classes_in_code
+from .suposicoes import instrucao_para
 from .validation import _descrever_enum_invalido
+
 
 def _formatar_contexto(h_docs: list, e_docs: list, w_docs: list = None) -> str:
     partes = []
@@ -283,6 +285,7 @@ def _montar_prompt(
         )
 
     return f"""{system_base}
+{instrucao_para(pergunta)}
 
 FUNDAMENTAL RULE: NEVER invent TPZ class names or header names.
 Use ONLY classes and headers that appear in the context provided below.

@@ -12,6 +12,7 @@ Uso:
     uv run evals/eval_integracoes.py --conjunto reserva    # 30 inéditas guardadas (casos_reserva.py)
     uv run evals/eval_integracoes.py --conjunto integracao_ineditas  # 10 inéditas de outras bibliotecas
     uv run evals/eval_integracoes.py --conjunto uso_real  # 10 do uso real no LabMeC
+    uv run evals/eval_integracoes.py --conjunto suposicoes  # pedidos vagos de simulacao
     uv run evals/eval_integracoes.py --receitas --executar
         # SEM LLM: passa as receitas de referência (reference_solutions/task_16..23)
         # pelas mesmas verificações — confere o ambiente (SDKs parceiros, NeoPZ com
@@ -36,6 +37,8 @@ from pipeline.execucao import _executar_codigo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from checks_eval import (  # noqa: E402
+    _sem_suposicoes_desnecessarias,
+    _suposicoes_explicitas,
     _codigo_nao_tem, _compilou, _executou, _nao_tem, _prosa_tem,
     _sem_avisos_semanticos, _tem,
 )
@@ -500,19 +503,21 @@ def _argumentos():
                         help="só perguntas teóricas ou só de código")
     parser.add_argument("--receitas", action="store_true",
                         help="sem LLM: usa as receitas de referência como resposta")
-    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos", "reserva", "integracao_ineditas", "uso_real"),
+    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos", "reserva", "integracao_ineditas", "uso_real", "suposicoes"),
                         default="integracoes",
                         help="integracoes: as 33 perguntas usadas no ajuste; validacao: perguntas "
                              "novas que o assistente nunca viu (evals/casos_validacao.py)")
     args = parser.parse_args()
     from casos_integracao_ineditas import CASOS_INTEGRACAO_INEDITAS
     from casos_uso_real import CASOS_USO_REAL
+    from casos_suposicoes import CASOS_SUPOSICOES
     from casos_reserva import CASOS_RESERVA
     from casos_validacao import CASOS_VALIDACAO
     casos = {"integracoes": CASOS, "validacao": CASOS_VALIDACAO,
              "todos": CASOS + CASOS_VALIDACAO, "reserva": CASOS_RESERVA,
              "integracao_ineditas": CASOS_INTEGRACAO_INEDITAS,
-             "uso_real": CASOS_USO_REAL}[args.conjunto]
+             "uso_real": CASOS_USO_REAL,
+             "suposicoes": CASOS_SUPOSICOES}[args.conjunto]
     if args.casos:
         pedidos = set(args.casos.split(","))
         desconhecidos = pedidos - {c["nome"] for c in casos}
@@ -537,6 +542,12 @@ def _resultado_da_receita(caso: dict, executar: bool) -> dict:
 
 def main():
     args, casos = _argumentos()
+    # Todo programa completo: secao "Assumptions" so quando a pergunta e um
+    # pedido vago de simulacao (e nunca quando ja trouxe os valores)
+    casos = [dict(c, checks={"suposicoes": _suposicoes_explicitas,
+                             "sem_suposicoes_extras": _sem_suposicoes_desnecessarias,
+                             **c["checks"]}) if c["programa"] else c
+             for c in casos]
     if args.executar:
         os.environ["EXECUTAR_CODIGO"] = "1"
         casos = [dict(c, checks={**c["checks"], "executou": _executou}) if c["programa"] else c

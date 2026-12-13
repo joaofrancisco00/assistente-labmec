@@ -161,6 +161,7 @@ from .cpp_parser import (
 from .health_check import run_health_check
 from .context import PipelineContext
 from .limpeza import limpar_vazamentos, remover_duvidas_de_api
+from .suposicoes import faltam_suposicoes
 from .traducao import consulta_para_busca, parece_portugues
 from .esqueleto import detectar_esqueleto, mensagem_retry as _mensagem_esqueleto
 
@@ -680,6 +681,18 @@ def _anotar_falha_final(resultado: dict) -> dict:
     return resultado
 
 
+def _anotar_suposicoes(pergunta: str, resultado: dict) -> dict:
+    """Marca programa de simulacao sem a secao "Assumptions" quando a pergunta
+    nao trouxe os dados fisicos. So registra (log + campo no resultado): a
+    heuristica de "a pergunta trouxe valores" nao e firme o bastante para
+    forcar uma nova tentativa."""
+    resposta = (resultado or {}).get("resposta") or ""
+    if resposta and faltam_suposicoes(pergunta, resposta):
+        print("  ⚠️  Programa de simulação sem a seção 'Assumptions' (a pergunta não trouxe os dados físicos)")
+        return dict(resultado, faltam_suposicoes=True)
+    return resultado
+
+
 def gerar_codigo(
     pergunta: str,
     ctx: PipelineContext = None,
@@ -944,7 +957,7 @@ def gerar_codigo(
         })
 
         if v["valido"]:
-            return _resultado_de(v, True, fontes, tentativa, llm, diagnosticos)
+            return _anotar_suposicoes(pergunta, _resultado_de(v, True, fontes, tentativa, llm, diagnosticos))
 
         pontos = _pontuar_tentativa(v)
         if melhor is None or pontos > nota_melhor:
@@ -1041,9 +1054,9 @@ def gerar_codigo(
         ):
             res_agente["tentativas"] = tentativa + res_agente.get("tentativas", 1)
             res_agente["diagnosticos"] = diagnosticos + res_agente.get("diagnosticos", [])
-            return _anotar_falha_final(res_agente)
+            return _anotar_suposicoes(pergunta, _anotar_falha_final(res_agente))
 
-    return _anotar_falha_final(melhor_resultado)
+    return _anotar_suposicoes(pergunta, _anotar_falha_final(melhor_resultado))
 
 
 def obter_llm(modelo: str | None = None):

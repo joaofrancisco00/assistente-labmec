@@ -47,3 +47,19 @@ def _executou(r: dict) -> bool:
 
 def _sem_avisos_semanticos(r: dict) -> bool:
     return not validar_semantica(r["resposta"], r.get("pergunta"))
+
+
+def _suposicoes_explicitas(r: dict) -> bool:
+    """Programa de simulacao pedido sem os dados fisicos abre com "Assumptions".
+
+    Passa quando nao se aplica (nao e programa de simulacao, ou a pergunta
+    trouxe os valores): so reprova a resposta que inventou dados em silencio.
+    """
+    from pipeline.suposicoes import faltam_suposicoes
+    return not faltam_suposicoes(r.get("pergunta") or "", r.get("resposta") or "")
+
+
+def _sem_suposicoes_desnecessarias(r: dict) -> bool:
+    """A pergunta ja trazia os valores: a resposta nao lista suposicoes."""
+    from pipeline.suposicoes import perguntou_demais
+    return not perguntou_demais(r.get("pergunta") or "", r.get("resposta") or "")
