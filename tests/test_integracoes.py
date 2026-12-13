@@ -264,6 +264,30 @@ class TestRegrasSemanticas(unittest.TestCase):
         self.assertIn("synchronize", av)
         self.assertIn("physical groups", av)
 
+    def test_gmsh_initialize_nao_dispara_em_funcao_de_conversao(self):
+        # Rodada 9 (t_gmsh_memoria, sem_wrapper_gmsh): a funcao so le a malha
+        # ja gerada; a sessao do Gmsh e aberta por quem chama.
+        cod = ("#include <gmsh.h>\n#include \"pzgmesh.h\"\n"
+               "TPZGeoMesh *GMeshFromGmsh() {\n"
+               "  std::vector<std::size_t> tags; std::vector<double> xyz, par;\n"
+               "  gmsh::model::mesh::getNodes(tags, xyz, par);\n"
+               "  gmsh::vectorpair groups; gmsh::model::getPhysicalGroups(groups);\n"
+               "  return new TPZGeoMesh; }")
+        self.assertNotIn("initialize", self._avisos(cod))
+
+    def test_gmsh_initialize_continua_avisando_quem_abre_a_sessao(self):
+        cria = ("#include <gmsh.h>\nint main(){ gmsh::model::add(\"sq\");\n"
+                "gmsh::model::geo::addPoint(0,0,0);\ngmsh::model::geo::synchronize();\n"
+                "gmsh::model::addPhysicalGroup(2,{1});\ngmsh::model::mesh::generate(2); }")
+        self.assertIn("initialize", self._avisos(cria))
+        le = "#include <gmsh.h>\nint main(){ gmsh::open(\"a.msh\"); gmsh::model::getDimension(); }"
+        self.assertIn("initialize", self._avisos(le))
+        so_main = ("#include <gmsh.h>\nint main(){ std::vector<int> t;\n"
+                   "gmsh::model::getPhysicalGroups(t); }")
+        self.assertIn("initialize", self._avisos(so_main))
+        certo = "#include <gmsh.h>\nint main(){ gmsh::initialize(); gmsh::open(\"a.msh\"); gmsh::finalize(); }"
+        self.assertNotIn("initialize", self._avisos(certo))
+
     def test_json_parse_do_nome_do_arquivo(self):
         av = self._avisos('auto j = nlohmann::json::parse("problem.json");')
         self.assertIn("std::ifstream", av)

@@ -122,7 +122,11 @@ rules:
     aviso: "Gmsh API: create physical groups (gmsh::model::addPhysicalGroup + setPhysicalName) for the domain AND for every boundary before writing the .msh. TPZGmshReader turns physical groups into material ids; elements outside physical groups are not written."
 
   - nome: "Gmsh API - initialize"
-    padrao: 'gmsh::model::'
+    # So para codigo que abre a sessao do Gmsh (main, cria modelo/geometria,
+    # gera ou le a malha). Funcao que so converte uma malha ja gerada
+    # (getNodes/getElements/getPhysicalGroups) recebe a sessao do chamador:
+    # na rodada 9 o aviso disparava nelas e punha um erro falso na resposta.
+    padrao: '(?s)gmsh::model::add\s*\(|gmsh::model::(?:geo|occ)::|gmsh::model::mesh::generate\s*\(|gmsh::(?:open|merge)\s*\(|int\s+main\s*\(.*gmsh::model::'
     requer: 'gmsh::initialize\s*\('
     incompativel_com: null
     aviso: "Gmsh API: call gmsh::initialize() before any gmsh::model call and gmsh::finalize() at the end."
