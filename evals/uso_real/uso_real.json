@@ -1,0 +1,664 @@
+{
+ "projetos": {
+  "Biot": 31451,
+  "DiffusionAdvection": 3710,
+  "divfreebubbles": 6136,
+  "ErrorEstimation": 26500,
+  "Iterative-Saddle_Point": 30063,
+  "mixed-hybrid-stokes": 33062,
+  "phase-field": 1428,
+  "subFlow": 36850,
+  "Vugs": 31437,
+  "wgma": 28473
+ },
+ "classes_top50": [
+  {
+   "classe": "TPZVec",
+   "projetos": 10,
+   "ocorrencias": 2037,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZCompMesh",
+   "projetos": 10,
+   "ocorrencias": 1371,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZFMatrix",
+   "projetos": 10,
+   "ocorrencias": 1344,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZGeoMesh",
+   "projetos": 10,
+   "ocorrencias": 886,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZManVector",
+   "projetos": 10,
+   "ocorrencias": 876,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZFNMatrix",
+   "projetos": 10,
+   "ocorrencias": 672,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZGeoEl",
+   "projetos": 10,
+   "ocorrencias": 431,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMaterial",
+   "projetos": 10,
+   "ocorrencias": 334,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZNullMaterial",
+   "projetos": 10,
+   "ocorrencias": 210,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZConnect",
+   "projetos": 10,
+   "ocorrencias": 133,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZStepSolver",
+   "projetos": 10,
+   "ocorrencias": 105,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZLogger",
+   "projetos": 10,
+   "ocorrencias": 93,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMaterialDataT",
+   "projetos": 9,
+   "ocorrencias": 673,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZCompEl",
+   "projetos": 9,
+   "ocorrencias": 529,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZGeoElSide",
+   "projetos": 9,
+   "ocorrencias": 450,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMultiphysicsCompMesh",
+   "projetos": 9,
+   "ocorrencias": 350,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZLinearAnalysis",
+   "projetos": 9,
+   "ocorrencias": 247,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZStack",
+   "projetos": 9,
+   "ocorrencias": 215,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZVTKGeoMesh",
+   "projetos": 9,
+   "ocorrencias": 177,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZBndCondT",
+   "projetos": 9,
+   "ocorrencias": 148,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMaterialData",
+   "projetos": 9,
+   "ocorrencias": 122,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZSSpStructMatrix",
+   "projetos": 9,
+   "ocorrencias": 90,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZGmshReader",
+   "projetos": 9,
+   "ocorrencias": 89,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZRegisterClassId",
+   "projetos": 9,
+   "ocorrencias": 49,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZVTKGenerator",
+   "projetos": 8,
+   "ocorrencias": 181,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZCompElSide",
+   "projetos": 8,
+   "ocorrencias": 166,
+   "card": false,
+   "na_wiki": false,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMixedDarcyFlow",
+   "projetos": 8,
+   "ocorrencias": 89,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMatBase",
+   "projetos": 8,
+   "ocorrencias": 88,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZGeoElBC",
+   "projetos": 8,
+   "ocorrencias": 57,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMatCombinedSpacesT",
+   "projetos": 8,
+   "ocorrencias": 49,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZAxesTools",
+   "projetos": 8,
+   "ocorrencias": 44,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZGeoMeshTools",
+   "projetos": 8,
+   "ocorrencias": 31,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMatCombinedSpaces",
+   "projetos": 8,
+   "ocorrencias": 29,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZBndCond",
+   "projetos": 7,
+   "ocorrencias": 202,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZAnalyticSolution",
+   "projetos": 7,
+   "ocorrencias": 64,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZGenGrid2D",
+   "projetos": 7,
+   "ocorrencias": 51,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMultiphysicsInterfaceElement",
+   "projetos": 7,
+   "ocorrencias": 45,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZNullMaterialCS",
+   "projetos": 7,
+   "ocorrencias": 39,
+   "card": false,
+   "na_wiki": false,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZRefPatternDataBase",
+   "projetos": 7,
+   "ocorrencias": 32,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZAutoPointer",
+   "projetos": 6,
+   "ocorrencias": 732,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZInterpolatedElement",
+   "projetos": 6,
+   "ocorrencias": 220,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZDarcyFlow",
+   "projetos": 6,
+   "ocorrencias": 89,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZElementGroup",
+   "projetos": 6,
+   "ocorrencias": 62,
+   "card": false,
+   "na_wiki": false,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZMatErrorCombinedSpaces",
+   "projetos": 6,
+   "ocorrencias": 43,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZIntPoints",
+   "projetos": 6,
+   "ocorrencias": 34,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZSkylineStructMatrix",
+   "projetos": 6,
+   "ocorrencias": 31,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZLagrangeMultiplier",
+   "projetos": 6,
+   "ocorrencias": 25,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZRefPatternTools",
+   "projetos": 6,
+   "ocorrencias": 10,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZSimpleTimer",
+   "projetos": 5,
+   "ocorrencias": 235,
+   "card": false,
+   "na_wiki": true,
+   "na_whitelist": true
+  },
+  {
+   "classe": "TPZCompMeshTools",
+   "projetos": 5,
+   "ocorrencias": 82,
+   "card": true,
+   "na_wiki": true,
+   "na_whitelist": true
+  }
+ ],
+ "bibliotecas": [
+  {
+   "biblioteca": "nlohmann json",
+   "projetos": [
+    "Biot",
+    "Iterative-Saddle_Point",
+    "Vugs",
+    "mixed-hybrid-stokes",
+    "subFlow",
+    "wgma"
+   ],
+   "integracao_compilavel": true,
+   "na_wiki": true
+  },
+  {
+   "biblioteca": "MKL/Pardiso",
+   "projetos": [
+    "Biot",
+    "Iterative-Saddle_Point",
+    "mixed-hybrid-stokes",
+    "subFlow",
+    "wgma"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": true
+  },
+  {
+   "biblioteca": "LAPACK/BLAS",
+   "projetos": [
+    "Biot",
+    "mixed-hybrid-stokes",
+    "wgma"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": true
+  },
+  {
+   "biblioteca": "Catch2",
+   "projetos": [
+    "divfreebubbles"
+   ],
+   "integracao_compilavel": true,
+   "na_wiki": true
+  },
+  {
+   "biblioteca": "Boost",
+   "projetos": [
+    "ErrorEstimation"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": false
+  },
+  {
+   "biblioteca": "log4cxx",
+   "projetos": [
+    "ErrorEstimation"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": true
+  },
+  {
+   "biblioteca": "CGAL",
+   "projetos": [
+    "ErrorEstimation"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": false
+  },
+  {
+   "biblioteca": "MUMPS",
+   "projetos": [
+    "subFlow"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": true
+  },
+  {
+   "biblioteca": "METIS",
+   "projetos": [
+    "wgma"
+   ],
+   "integracao_compilavel": true,
+   "na_wiki": true
+  },
+  {
+   "biblioteca": "PETSc",
+   "projetos": [
+    "wgma"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": false
+  },
+  {
+   "biblioteca": "SLEPc",
+   "projetos": [
+    "wgma"
+   ],
+   "integracao_compilavel": false,
+   "na_wiki": false
+  }
+ ],
+ "padroes": [
+  {
+   "padrao": "pos-processamento VTK (TPZVTKGenerator/DefineGraphMesh)",
+   "projetos": 10,
+   "receita": "poisson2d-complete-recipe.md"
+  },
+  {
+   "padrao": "solver esparso (TPZSSpStructMatrix/TPZSpStructMatrix)",
+   "projetos": 10,
+   "receita": "pardiso-sparse-solver-complete-recipe.md"
+  },
+  {
+   "padrao": "malha multifisica (TPZMultiphysicsCompMesh)",
+   "projetos": 9,
+   "receita": "multiphysics-material-complete-recipe.md"
+  },
+  {
+   "padrao": "leitura Gmsh (TPZGmshReader)",
+   "projetos": 9,
+   "receita": "gmsh-reader-complete-recipe.md"
+  },
+  {
+   "padrao": "convergencia com solucao analitica (TPZAnalyticSolution/PostProcessError)",
+   "projetos": 9,
+   "receita": "convergence-analytic-complete-recipe.md"
+  },
+  {
+   "padrao": "material proprio (herda TPZMatBase)",
+   "projetos": 8,
+   "receita": "custom-material-complete-recipe.md"
+  },
+  {
+   "padrao": "material de espacos combinados (TPZMatCombinedSpacesT)",
+   "projetos": 8,
+   "receita": "multiphysics-material-complete-recipe.md"
+  },
+  {
+   "padrao": "formulacao mista H(div) (TPZHDivApproxCreator/HDiv)",
+   "projetos": 7,
+   "receita": "darcy-misto-hdivcreator-complete-recipe.md"
+  },
+  {
+   "padrao": "condensacao estatica (TPZCondensedCompEl)",
+   "projetos": 7,
+   "receita": "concepts/static-condensation.md"
+  },
+  {
+   "padrao": "elementos de interface/DG (TPZInterfaceElement)",
+   "projetos": 7,
+   "receita": null
+  },
+  {
+   "padrao": "refinamento (TPZRefPatternTools/Divide)",
+   "projetos": 6,
+   "receita": "refinement-refpattern-complete-recipe.md"
+  },
+  {
+   "padrao": "hibridizacao",
+   "projetos": 5,
+   "receita": "concepts/hybridization.md"
+  },
+  {
+   "padrao": "laco no tempo",
+   "projetos": 4,
+   "receita": "time-newton-loop-complete-recipe.md"
+  },
+  {
+   "padrao": "fraturas/malha com fratura",
+   "projetos": 4,
+   "receita": null
+  },
+  {
+   "padrao": "laco de Newton",
+   "projetos": 3,
+   "receita": "time-newton-loop-complete-recipe.md"
+  },
+  {
+   "padrao": "MHM / submalhas (TPZSubCompMesh)",
+   "projetos": 3,
+   "receita": "flow-mhm-hdivconstant.md"
+  },
+  {
+   "padrao": "complexos (STATE=complex / CSTATE)",
+   "projetos": 3,
+   "receita": null
+  },
+  {
+   "padrao": "H(curl)",
+   "projetos": 2,
+   "receita": "hcurl-projection-complete-recipe.md"
+  },
+  {
+   "padrao": "solver iterativo (SetCG/SetGMRES/precondicionador)",
+   "projetos": 2,
+   "receita": null
+  },
+  {
+   "padrao": "geometria nao linear (blend/TPZGeoBlend/cilindro)",
+   "projetos": 2,
+   "receita": null
+  },
+  {
+   "padrao": "problema de autovalores (TPZEigenAnalysis/Krylov)",
+   "projetos": 1,
+   "receita": "metis-lapack-eigen-complete-recipe.md"
+  },
+  {
+   "padrao": "serializacao (TPZPersistenceManager/Write)",
+   "projetos": 1,
+   "receita": "code/persistence.md"
+  },
+  {
+   "padrao": "testes unitarios (Catch2)",
+   "projetos": 1,
+   "receita": null
+  }
+ ],
+ "cmake": {
+  "USING_LAPACK": [
+   "Biot",
+   "mixed-hybrid-stokes"
+  ],
+  "BUILD_TESTS": [
+   "divfreebubbles"
+  ],
+  "USING_LOG4CXX": [
+   "ErrorEstimation"
+  ],
+  "BUILD_MHM_MAZE_PROJECT": [
+   "ErrorEstimation"
+  ],
+  "BUILD_UNISIM_PROJECT": [
+   "ErrorEstimation"
+  ],
+  "USING_MKL": [
+   "Iterative-Saddle_Point"
+  ],
+  "PZ_USING_MKL": [
+   "wgma"
+  ],
+  "USING_SLEPC": [
+   "wgma"
+  ],
+  "BUILD_INTERFACE": [
+   "wgma"
+  ]
+ }
+}
