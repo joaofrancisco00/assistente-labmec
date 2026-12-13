@@ -1,0 +1,132 @@
+{
+ "resultado": "26/27",
+ "casos": [
+  {
+   "caso": "u_material_nulo_interface",
+   "checks": {
+    "material": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "inconclusivo",
+   "execucao": "nao_executada",
+   "tentativas": 1,
+   "tempo_s": 38.5,
+   "resposta": "O material é `TPZNullMaterialCS<STATE>`, incluído com `\"TPZNullMaterialCS.h\"`. Ele deriva de `TPZMatBase<TVar, TPZMatCombinedSpacesT<TVar>>`, que é o tipo exigido por uma malha multifísica (`TPZMultiphysicsCompMesh`), e não contribui com nenhuma equação física — serve apenas para criar os elementos de interface e seus conects, que seguram o multiplicador de Lagrange.\n\nExemplo de uso:\n\n```cpp\n#include \"TPZNullMaterialCS.h\"\n\n// id do material, dimensão do problema, número de variáveis de estado\nauto *matInterface = new TPZNullMaterialCS<STATE>(matid, dim, nstate);\ncmesh->InsertMaterialObject(matInterface);\n```\n\nSe você estiver usando `TPZHDivApproxCreator` com `SetHybridType(HybridizationType::EStandard)`, o criador insere automaticamente esse material e os elementos de interface; crie-o à mão apenas quando montar as malhas atômicas manualmente."
+  },
+  {
+   "caso": "u_geoelbc_lados",
+   "checks": {
+    "geoelbc": false,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 3,
+   "tempo_s": 89.7,
+   "resposta": "```cpp\n#include \"pzgmesh.h\"   // TPZGeoMesh\n#include \"pzgeoel.h\"   // TPZGeoEl\n#include \"pzmanvector.h\" // TPZManVector\n#include <cmath>       // std::abs\n\nvoid AddBoundaryElementsOnX0(TPZGeoMesh *gmesh, int matId) {\n    const int64_t nel = gmesh->NElements();\n    for (int64_t el = 0; el < nel; el++) {\n        TPZGeoEl *gel = gmesh->Element(el);\n        if (!gel) continue;\n\n        const int dim = gel->Dimension();\n        if (dim != 2) continue; // only 2D elements have sides on x = 0\n\n        const int nsides = gel->NSides();\n        for (int side = 0; side < nsides; side++) {\n            // side dimension 1 means an edge of the 2D element\n            if (gel->SideDimension(side) != 1) continue;\n\n            TPZManVector<REAL, 3> center(3, 0.);\n            gel->CenterPoint(side, center);\n\n            // tolerance for floating point comparison\n            if (std::abs(center[0]) > 1.e-12) continue;\n\n            const int nsideNodes = gel->NSideNodes(side);\n            TPZManVector<int64_t, 2> sideNodes(nsideNodes);\n            for (int in = 0; in < nsideNodes; in++) {\n                sideNodes[in] = gel->SideNodeIndex(side, in);\n            }\n\n            int64_t index = -1;\n            gmesh->CreateGeoElement(EOned, sideNodes, matId, index);\n        }\n    }\n    gmesh->BuildConnectivity();\n}\n```\n\nAfter this loop, call `gmesh->BuildConnectivity()` so the new 1D elements are properly connected to the existing mesh. The geometric elements created with `matId = 5` can then be used as boundary elements when building the computational mesh and applying a boundary condition on `x = 0`. `EOned` is the 1D element type; `SideNodeIndex(side, in)` requires both the side index and the local node index within that side."
+  },
+  {
+   "caso": "u_gmres_precond_antigo",
+   "checks": {
+    "gmres": true,
+    "enum_novo": true,
+    "sem_enum_antigo": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 34.5,
+   "resposta": "O enum `TPZAnalysis::EBlockJacobi` foi removido. No NeoPZ atual, o tipo do precondicionador vem do namespace `Precond` (`Precond::BlockJacobi`), e o precondicionador deve ser construído **depois** de `an.Assemble()`, a partir da matriz montada.\n\nAbaixo está o trecho completo para montar, construir o precondicionador Block Jacobi e resolver com GMRES:\n\n```cpp\n#include \"TPZLinearAnalysis.h\"   // TPZLinearAnalysis, Precond::Type\n#include \"pzstepsolver.h\"        // TPZStepSolver\n#include \"pzskylstrmatrix.h\"     // TPZSkylineStructMatrix (ou TPZSpStructMatrix)\n#include \"TPZMatrixSolver.h\"\n\n// ... cmesh já criado e montado ...\n\nTPZLinearAnalysis an(cmesh, RenumType::ENone);\nTPZSkylineStructMatrix<STATE> strmat(cmesh);\nstrmat.SetNumThreads(4);\nan.SetStructuralMatrix(strmat);\n\n// O solver deve existir antes de Assemble() para que a matriz seja criada\nTPZStepSolver<STATE> step;\nan.SetSolver(step);\nan.Assemble();\n\n// 1. Precondicionador Block Jacobi (construído a partir da matriz montada)\nTPZMatrixSolver<STATE> *precond =\n    an.BuildPreconditioner<STATE>(Precond::BlockJacobi, /*overlap=*/false);\n\n// 2. GMRES sobre a mesma matriz, pré-condicionado\nTPZStepSolver<STATE> iterative(an.MatrixSolver<STATE>().Matrix());\nconstexpr int64_t maxIter{1000};\nconstexpr int numVectors{50};\nconstexpr REAL tol{1.e-12};\niterative.SetGMRES(maxIter, numVectors, *precond, tol, /*FromCurrent=*/0);\n\nan.SetSolver(iterative);   // copia o solver (e o precondicionador)\ndelete precond;\nan.Solve();\n\n// a solução fica em an.Solution()\n```\n\n**Pontos importantes:**\n- `Precond::BlockJacobi` substitui o antigo `TPZAnalysis::EBlockJacobi`.\n- `BuildPreconditioner` só funciona **após** `an.Assemble()`; caso contrário, a matriz ainda não existe.\n- O `TPZStepSolver` iterativo é construído com `an.MatrixSolver<STATE>().Matrix()` para operar sobre a mesma matriz montada.\n- `an.SetSolver(iterative)` copia o solver e seu precondicionador, então você pode deletar `precond` imediatamente depois.\n- Use GMRES (e não CG) se o sistema for não simétrico ou indefinido (sistemas mistos/saddle-point). Para sistemas simétricos positivos definidos (Poisson, elasticidade), prefira `SetCG`."
+  },
+  {
+   "caso": "u_condensacao_mista",
+   "checks": {
+    "condensa": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 36.3,
+   "resposta": "```cpp\n#include \"TPZMultiphysicsCompMesh.h\"\n#include \"TPZCompMeshTools.h\"\n\n// Static condensation of element-internal DOFs on a multiphysics mesh.\n// Keeps one Lagrange multiplier per element uncondensed so the condensed\n// blocks remain invertible (required for mixed Darcy saddle-point systems).\nvoid CondenseMixedDarcyMultiphysics(TPZMultiphysicsCompMesh *cmesh) {\n    // Group elements with their interfaces and create condensed elements.\n    // KeepOneLagrangian = true keeps one Lagrange multiplier per element\n    // uncondensed; keepmatrix = true retains the Schur complement matrix.\n    TPZCompMeshTools::CreatedCondensedElements(cmesh, /*KeepOneLagrangian=*/true,\n                                               /*keepmatrix=*/true);\n}\n```\n\nCall this after building the multiphysics mesh with `TPZHDivApproxCreator::CreateApproximationSpace()` and before `TPZLinearAnalysis::Assemble()`. The condensed elements wrap `TPZElementGroup` objects; after solving, call `TPZCompMeshTools::UnCondensedElements(cmesh)` to recover the interior DOFs. I am not sure whether `CreatedCondensedElements` expects the multiphysics mesh or one of its atomic meshes."
+  },
+  {
+   "caso": "u_solucao_analitica_laplace",
+   "checks": {
+    "exemplo": true,
+    "regras_semanticas": true,
+    "compilou": true,
+    "executou": true
+   },
+   "compilacao": "ok",
+   "execucao": "ok",
+   "tentativas": 1,
+   "tempo_s": 64.0,
+   "resposta": "```cpp\n#include \"pzgmesh.h\"\n#include \"TPZGeoMeshTools.h\"\n#include \"MMeshType.h\"\n#include \"pzcmesh.h\"\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"TPZBndCondT.h\"\n#include \"TPZAnalyticSolution.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"pzskylstrmatrix.h\"\n#include \"pzstepsolver.h\"\n#include \"pzmanvector.h\"\n#include \"pzfmatrix.h\"\n#include \"pzvec.h\"\n#include <cmath>\n#include <iostream>\n\nenum EMatid { ENone, EDomain, EBC };\n\nvoid SolveLevel(int pOrder, int nDiv) {\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {nDiv, nDiv};\n    const TPZManVector<int, 5> matIds = {EDomain, EBC, EBC, EBC, EBC};\n\n    TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        2, minX, maxX, matIds, nDivs, MMeshType::ETriangular, true);\n\n    TPZCompMesh *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetDimModel(2);\n    cmesh->SetAllCreateFunctionsContinuous();\n\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, 2);\n    cmesh->InsertMaterialObject(mat);\n\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    auto *bc = mat->CreateBC(mat, EBC, 0, val1, val2);\n    cmesh->InsertMaterialObject(bc);\n\n    cmesh->AutoBuild();\n\n    TPZLinearAnalysis an(cmesh);\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ECholesky);\n    an.SetSolver(solver);\n    an.Assemble();\n    an.Solve();\n\n    TLaplaceExample1 exact;\n    exact.fExact = TLaplaceExample1::ESinSin;\n    exact.fDimension = 2;\n    exact.fSignConvention = 1;\n\n    an.SetExact(exact.ExactSolution(), 5);\n    TPZManVector<REAL, 3> err(3, 0.);\n    an.PostProcessError(err, false);\n\n    std::cout << \"nDiv = \" << nDiv << \"  L2 error = \" << err[1] << std::endl;\n\n    delete cmesh;\n    delete gmesh;\n}\n\nint main() {\n    constexpr int pOrder = 1;\n    for (int nDiv = 4; nDiv <= 16; nDiv *= 2) {\n        SolveLevel(pOrder, nDiv);\n    }\n    return 0;\n}\n```\n\nO programa monta uma malha triangular do quadrado unitário com `TPZGeoMeshTools::CreateGeoMeshOnGrid`, cria o malha computacional com `TPZCompMesh` e insere o material `TPZMatPoisson<STATE>` com uma condição de contorno de Dirichlet (tipo 0). A solução analítica `TLaplaceExample1` com `ESinSin` fornece o termo fonte e o dado de contorno, e `PostProcessError` calcula o erro L2 (`err[1]`) para cada refinamento. O solver direto `ECholesky` é usado porque o sistema de Poisson é simétrico positivo definido."
+  },
+  {
+   "caso": "u_timer",
+   "checks": {
+    "timer": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 37.5,
+   "resposta": "Yes — `TPZSimpleTimer` measures wall-clock time for code blocks. Instantiate it at the start of the block you want to time and read the elapsed milliseconds with `ReturnTimeDouble()` (or `ReturnTimeString()` for a formatted string).\n\n```cpp\n#include \"TPZSimpleTimer.h\"\n#include \"TPZLinearAnalysis.h\"\n\n// ... build cmesh ...\n\nTPZLinearAnalysis an(cmesh);\n// ... set structural matrix and solver ...\n\n{\n    TPZSimpleTimer timer(\"Assemble\");\n    an.Assemble();\n    std::cout << \"Assemble took \" << timer.ReturnTimeDouble() << \" ms\\n\";\n}\n\n{\n    TPZSimpleTimer timer(\"Solve\");\n    an.Solve();\n    std::cout << \"Solve took \" << timer.ReturnTimeDouble() << \" ms\\n\";\n}\n```\n\n`TPZSimpleTimer` starts measuring on construction and reports on destruction or on demand via `ReturnTimeDouble()`."
+  },
+  {
+   "caso": "u_element_group",
+   "checks": {
+    "classe": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 40.2,
+   "resposta": "TPZElementGroup é um elemento computacional que agrupa vários elementos (geralmente um elemento de volume mais os elementos de interface e de contorno ao seu redor) para que sejam montados como um único elemento. É usado principalmente na condensação estática de formulações mistas hibridadas: o `TPZHDivApproxCreator` com `SetShouldCondense(true)` cria um grupo por elemento e o envolve em um `TPZCondensedCompEl`, de modo que o sistema global mantém apenas as incógnitas externas (multiplicadores de Lagrange nas interfaces), enquanto as incógnitas internas são eliminadas localmente e recuperadas após a solução.\n\nExemplo de uso direto:\n\n```cpp\n#include \"pzelementgroup.h\"   // TPZElementGroup\n#include \"pzcmesh.h\"          // TPZCompMesh\n#include \"pzcompel.h\"         // TPZCompEl\n\n// cmesh é um TPZCompMesh já criado; gel é o TPZGeoEl do elemento de volume\nTPZCompEl *cel = cmesh->CreateCompEl(gel);   // cria o elemento computacional do volume\n\nauto *group = new TPZElementGroup(*cmesh);\ngroup->AddElement(cel);\n// Adiciona também os elementos de interface/bordo que pertencem a este volume\n// group->AddElement(interfaceCel);\n\n// Depois o grupo pode ser condensado com TPZCondensedCompEl\n```\n\nPrincipais métodos: `AddElement(TPZCompEl *)` para incluir elementos no grupo, `GetElGroup()` para acessar a lista de elementos agrupados, e `Dimension()`, `NConnects()`, `CalcStiff`, `CalcResidual`, entre outros, herdados de `TPZCompEl`."
+  },
+  {
+   "caso": "u_vizinhos_compelside",
+   "checks": {
+    "vizinhanca": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 2,
+   "tempo_s": 74.1,
+   "resposta": "To find the computational element on the other side of each edge, iterate over the sides of the `TPZGeoEl`, keep only the sides whose dimension is 1 (edges), and walk the geometric neighbor chain with `TPZGeoElSide::Neighbour()`. For every neighbor geometric element, obtain its computational element through `TPZGeoEl::Reference()`.\n\n```cpp\n#include \"pzgeoel.h\"\n#include \"pzgeoelside.h\"\n#include \"pzcmesh.h\"\n#include \"pzelchdiv.h\"\n\n#include <iostream>\n\nvoid PrintComputationalNeighbors(TPZGeoEl *gel, TPZCompMesh *cmesh) {\n    if (!gel || !cmesh) return;\n\n    int nsides = gel->NSides();\n    for (int side = 0; side < nsides; ++side) {\n        // Keep only edge sides (dimension 1)\n        if (gel->SideDimension(side) != 1) continue;\n\n        TPZGeoElSide start(gel, side);\n        TPZGeoElSide neigh = start.Neighbour();\n\n        std::cout << \"Element \" << gel->Id() << \", side \" << side << \" neighbors:\\n\";\n\n        while (neigh != start) {\n            TPZGeoEl *neighborGeoEl = neigh.Element();\n            int neighborSide = neigh.Side();\n\n            TPZCompEl *neighborCompEl = neighborGeoEl->Reference();\n\n            if (neighborCompEl) {\n                std::cout << \"  -> CompEl index \" << neighborCompEl->Index()\n                          << \" (geo el \" << neighborGeoEl->Id()\n                          << \", side \" << neighborSide << \")\\n\";\n            } else {\n                std::cout << \"  -> Neighbor without computational element (geo el \"\n                          << neighborGeoEl->Id() << \")\\n\";\n            }\n\n            neigh = neigh.Neighbour();\n        }\n    }\n}\n```\n\n- `gel->NSides()` returns all sides of the geometric element (vertices, edges, faces, volume); `SideDimension(side) == 1` isolates edges.\n- `TPZGeoElSide::Neighbour()` advances along the conforming neighbor chain; the loop ends when it returns to the starting side.\n- `TPZGeoEl::Reference()` returns the associated `TPZCompEl`, or `nullptr` if that geometric element has no computational element.\n- `TPZCompEl::Index()` gives the index of the computational element inside the computational mesh."
+  },
+  {
+   "caso": "u_cmake_mkl_condicional",
+   "checks": {
+    "macro": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 26.4,
+   "resposta": "Guard the structural matrix class and its header with `PZ_USING_MKL`, which NeoPZ exports when built with `USING_MKL=ON`. Use `TPZSSpStructMatrix<STATE>` (Pardiso-backed) when available, otherwise fall back to `TPZSkylineStructMatrix<STATE>`. The decomposition type (`ELDLt`) is set independently on the solver.\n\n```cpp\n#include \"pzgmesh.h\"\n#include \"pzcmesh.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"pzstepsolver.h\"\n#include \"pzskylstrmatrix.h\"   // fallback: always available\n#include \"pzmanvector.h\"\n#include \"pzfmatrix.h\"\n#include \"pzvec.h\"\n\n#if defined(PZ_USING_MKL)\n#include \"TPZSSpStructMatrix.h\" // matrix is TPZSYsmpMatrixPardiso with MKL\n#endif\n\nenum EMatid { ENone, EDomain, EBC };\n\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    constexpr int dim{2};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();\n\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &, TPZVec<STATE> &f) { f[0] = 1.; }, pOrder);\n    cmesh->InsertMaterialObject(mat);\n\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    cmesh->InsertMaterialObject(mat->CreateBC(mat, EBC, 0, val1, val2));\n\n    cmesh->AutoBuild();\n    return cmesh;\n}\n\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n#if defined(PZ_USING_MKL)\n    TPZSSpStructMatrix<STATE> strmat(cmesh); // Pardiso\n    std::cout << \"Pardiso (MKL)\\n\";\n#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh); // NeoPZ skyline\n    std::cout << \"Skyline fallback\\n\";\n#endif\n    strmat.SetNumThreads(4);\n    an.SetStructuralMatrix(strmat);\n\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);\n    an.SetSolver(solver);\n\n    an.Assemble();\n    an.Solve();\n}\n```\n\n`PZ_USING_MKL` is defined by NeoPZ's `NeoPZ::pz` interface compile definitions, so the same source compiles on builds with and without MKL. `SetDirect(ELDLt)` is identical in both branches: it tells the matrix which factorization to run, while the structural matrix decides whether that factorization is Pardiso or NeoPZ's own skyline."
+  },
+  {
+   "caso": "u_darcy_misto_vtk",
+   "checks": {
+    "material": true,
+    "vtk": true,
+    "regras_semanticas": true,
+    "compilou": true,
+    "executou": true
+   },
+   "compilacao": "ok",
+   "execucao": "ok",
+   "tentativas": 1,
+   "tempo_s": 47.5,
+   "resposta": "```cpp\n#include \"pzgmesh.h\"                      // TPZGeoMesh\n#include \"pzgeoelbc.h\"                    // TPZGeoElBC\n#include \"pzgeoelside.h\"                  // TPZGeoElSide\n#include \"TPZGeoMeshTools.h\"              // TPZGeoMeshTools::CreateGeoMeshOnGrid\n#include \"MMeshType.h\"                    // MMeshType::EQuadrilateral\n#include \"pzcmesh.h\"                      // TPZCompMesh\n#include \"TPZMultiphysicsCompMesh.h\"      // TPZMultiphysicsCompMesh\n#include \"TPZHDivApproxCreator.h\"         // TPZHDivApproxCreator, HybridizationType\n#include \"TPZEnumApproxFamily.h\"          // HDivFamily::EHDivStandard\n#include \"DarcyFlow/TPZMixedDarcyFlow.h\"  // TPZMixedDarcyFlow\n#include \"TPZLinearAnalysis.h\"            // TPZLinearAnalysis\n#include \"TPZSSpStructMatrix.h\"           // TPZSSpStructMatrix\n#include \"pzskylstrmatrix.h\"              // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"                 // TPZStepSolver\n#include \"pzmanvector.h\"                  // TPZManVector\n#include \"pzfmatrix.h\"                    // TPZFMatrix\n#include \"pzvec.h\"                        // TPZVec\n#include \"TPZVTKGenerator.h\"              // TPZVTKGenerator\n#include <cmath>\n#include <fstream>\n#include <iostream>\n#include <string>\n#include \"pzgeoel.h\"\n\nenum EMatid { ENone, EDomain, EPressureLeft, EPressureRight, ENoFlow };\nconstexpr int nThreads{4};\n\nTPZGeoMesh *CreateGMesh(int nDiv) {\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {nDiv, nDiv};\n    const TPZManVector<int, 1> matIds = {EDomain};\n    TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        2, minX, maxX, matIds, nDivs, MMeshType::EQuadrilateral,\n        /*createBoundEls=*/false);\n\n    const int64_t nel = gmesh->NElements();\n    for (int64_t iel = 0; iel < nel; ++iel) {\n        TPZGeoEl *gel = gmesh->Element(iel);\n        if (!gel || gel->Dimension() != 2) continue;\n        for (int side = gel->NCornerNodes(); side < gel->NSides() - 1; ++side) {\n            TPZGeoElSide gelside(gel, side);\n            if (gelside.Neighbour() != gelside) continue;\n            TPZManVector<REAL, 3> xc(3, 0.);\n            gelside.CenterX(xc);\n            int matid = ENoFlow;\n            if (std::abs(xc[0]) < 1.e-10) matid = EPressureLeft;\n            else if (std::abs(xc[0] - 1.) < 1.e-10) matid = EPressureRight;\n            TPZGeoElBC(gelside, matid);\n        }\n    }\n    return gmesh;\n}\n\nTPZMultiphysicsCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    const int dim = gmesh->Dimension();\n    TPZHDivApproxCreator hdivCreator(gmesh);\n    hdivCreator.SetProbType(ProblemType::EDarcy);\n    hdivCreator.HdivFamily() = HDivFamily::EHDivStandard;\n    hdivCreator.SetDefaultOrder(pOrder);\n    hdivCreator.SetHybridType(HybridizationType::EStandard);\n    hdivCreator.SetShouldCondense(false);\n\n    auto *mat = new TPZMixedDarcyFlow(EDomain, dim);\n    mat->SetConstantPermeability(1.);\n    hdivCreator.InsertMaterialObject(mat);\n\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> pLeft = {1.}, pRight = {0.}, noFlow = {0.};\n    hdivCreator.InsertMaterialObject(mat->CreateBC(mat, EPressureLeft, 0, val1, pLeft));\n    hdivCreator.InsertMaterialObject(mat->CreateBC(mat, EPressureRight, 0, val1, pRight));\n    hdivCreator.InsertMaterialObject(mat->CreateBC(mat, ENoFlow, 1, val1, noFlow));\n\n    return hdivCreator.CreateApproximationSpace();\n}\n\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n#ifdef PZ_USING_MKL\n    TPZSSpStructMatrix<STATE> strmat(cmesh);\n#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);\n    an.SetSolver(solver);\n    an.Assemble();\n    an.Solve();\n}\n\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile) {\n    constexpr int vtkRes{1};\n    TPZVec<std::string> fields = {\"Pressure\", \"Flux\"};\n    TPZVTKGenerator vtk(cmesh, fields, plotfile, vtkRes);\n    vtk.SetNThreads(nThreads);\n    vtk.Do();\n}\n\nint main() {\n    constexpr int pOrder{1};\n    TPZGeoMesh *gmesh = CreateGMesh(4);\n    TPZMultiphysicsCompMesh *cmesh = CreateCMesh(gmesh, pOrder);\n    std::cout << \"NEquations: \" << cmesh->NEquations() << '\\n';\n\n    TPZLinearAnalysis an(cmesh);\n    SolveProblem(an, cmesh);\n    PrintResults(cmesh, \"darcy_mixed\");\n\n    const TPZVec<TPZCompMesh *> atomics = cmesh->MeshVector();\n    delete cmesh;\n    for (auto *m : atomics) delete m;\n    delete gmesh;\n    return 0;\n}\n```\n\nThe geometric mesh is built without boundary elements, then `TPZGeoElBC` creates 1D boundary elements on every side without a neighbour, assigning pressure ids to the left/right sides and no-flow to top/bottom based on the side centre. `TPZHDivApproxCreator` builds the hybridized mixed space (flux in H(div), pressure in L², Lagrange multipliers on interfaces) and inserts the `TPZMixedDarcyFlow` material plus its boundary conditions directly into the creator. The analysis uses `ELDLt` because the mixed Darcy system is symmetric indefinite, and `TPZVTKGenerator` writes the pressure and flux fields to a VTK file for visualization in Paraview. The atomic meshes returned by `MeshVector()` are deleted explicitly after the multiphysics mesh, since `~TPZMultiphysicsCompMesh` does not free them."
+  }
+ ]
+}

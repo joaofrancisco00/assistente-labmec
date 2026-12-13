@@ -1,0 +1,135 @@
+{
+ "resultado": "29/30",
+ "casos": [
+  {
+   "caso": "i_gmsh_ler_msh",
+   "checks": {
+    "leitor": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "ok",
+   "tentativas": 1,
+   "tempo_s": 62.0,
+   "resposta": "Para ler uma malha do Gmsh no NeoPZ, use a classe `TPZGmshReader`. Ela suporta arquivos nos formatos 3.x e 4.x do Gmsh. Os nomes dos grupos físicos (physical groups) definidos no Gmsh são usados para identificar os materiais e as condições de contorno na malha geométrica.\n\nAbaixo está um programa completo que lê um arquivo `.msh`, monta a malha computacional, resolve o problema de Poisson e exporta o resultado para VTK.\n\n```cpp\n#include \"pzgmesh.h\"            // TPZGeoMesh\n#include \"TPZGmshReader.h\"      // TPZGmshReader\n#include \"pzcmesh.h\"            // TPZCompMesh\n#include \"Poisson/TPZMatPoisson.h\"  // TPZMatPoisson<STATE>\n#include \"TPZLinearAnalysis.h\"  // TPZLinearAnalysis\n#include \"pzskylstrmatrix.h\"    // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"       // TPZStepSolver\n#include \"pzmanvector.h\"        // TPZManVector\n#include \"pzfmatrix.h\"          // TPZFMatrix\n#include \"pzvec.h\"              // TPZVec\n#include \"TPZVTKGenerator.h\"    // TPZVTKGenerator\n#include <string>\n#include <iostream>\n#include <map>\n\nconstexpr int nThreads{4};\n\nTPZGeoMesh *ReadGMesh(const std::string &file, int &domainId, int &bcId);\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder, int domainId, int bcId);\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh);\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);\n\nint main(int argc, char *argv[]) {\n    const std::string file = (argc > 1) ? argv[1] : \"square.msh\";\n    constexpr int pOrder{2};\n\n    int domainId, bcId;\n    TPZGeoMesh *gmesh = ReadGMesh(file, domainId, bcId);\n    TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder, domainId, bcId);\n    TPZLinearAnalysis an(cmesh);\n    SolveProblem(an, cmesh);\n    PrintResults(cmesh, \"gmsh_reader\");\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n\n// ── Leitura da malha geométrica a partir do arquivo .msh ─────────────────\nTPZGeoMesh *ReadGMesh(const std::string &file, int &domainId, int &bcId) {\n    TPZGmshReader reader;\n    TPZGeoMesh *gmesh = reader.GeometricGmshMesh(file);\n\n    // names[dim][nome] = id físico armazenado no arquivo.\n    // O leitor já usou essas tags como ids de material dos elementos geométricos.\n    auto &names = reader.GetDimNamePhysical();\n    for (int d = 0; d < 4; d++) {\n        for (const auto &[name, id] : names[d]) {\n            std::cout << \"physical name: dim \" << d << \"  \\\"\" << name\n                      << \"\\\"  ->  matId \" << id << '\\n';\n        }\n    }\n    domainId = names[2][\"domain\"];\n    bcId     = names[1][\"boundary\"];\n    return gmesh;\n}\n\n// ── Malha computacional, material e condições de contorno ────────────────\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder, int domainId, int bcId) {\n    const int dim = gmesh->Dimension();\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();  // aproximação contínua H1\n\n    // Material — sempre alocado no heap (a malha assume a propriedade)\n    auto *mat = new TPZMatPoisson<STATE>(domainId, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {\n            result[0] = 1.;  // f(x,y) = 1\n        },\n        pOrder);\n    cmesh->InsertMaterialObject(mat);\n\n    // Condição de contorno homogênea de Dirichlet (tipo 0)\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    auto *bnd = mat->CreateBC(mat, bcId, 0, val1, val2);\n    cmesh->InsertMaterialObject(bnd);\n\n    cmesh->AutoBuild();  // sem isso a malha computacional fica vazia\n    return cmesh;\n}\n\n// ── Montagem e solução ───────────────────────────────────────────────────\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);  // sistema simétrico — solucionador direto padrão\n    an.SetSolver(solver);\n    an.Assemble();  // Solve não monta sozinho\n    an.Solve();\n}\n\n// ── Pós-processamento (VTK para o Paraview) ──────────────────────────────\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile) {\n    constexpr int vtkRes{1};\n    TPZVec<std::string> fields = {\"Solution\", \"Derivative\"};\n    auto vtk = TPZVTKGenerator(cmesh, fields, plotfile, vtkRes);\n    vtk.SetNThreads(nThreads);\n    vtk.Do();  // escreve <plotfile>.0.vtk\n}\n```\n\n**O que cada parte faz e por que as escolhas:**\n\n- `TPZGmshReader::GeometricGmshMesh` lê o arquivo `.msh` e retorna o `TPZGeoMesh`. Os grupos físicos do Gmsh viram ids de material na malha geométrica.\n- `GetDimNamePhysical()` recupera o mapeamento `dim → nome → id`, permitindo descobrir os ids de `\"domain\"` (volume) e `\"boundary\"` (contorno) sem adivinhar números.\n- `TPZMatPoisson<STATE>` é o material atual para o problema de Poisson (H1). A função de forçamento é passada como `std::function`, conforme a API corrente.\n- `ELDLt` é o solucionador direto para sistemas simétricos (definidos positivos ou indefinidos); `SetNumThreads` paraleliza a montagem na matriz esparsa skyline.\n- `TPZVTKGenerator` com os campos `\"Solution\"` e `\"Derivative\"` gera arquivos `.vtk` para visualização no Paraview.\n\n**Requisito do arquivo de entrada:** o `.msh` deve estar no formato 3.x ou 4.x (arquivos 2.2 causam `DebugStop`). Se o seu arquivo for 2.2, re-exporte com o Gmsh (`gmsh -format msh41` ou defina `Mesh.MshFileVersion = 4.1` antes de salvar)."
+  },
+  {
+   "caso": "i_gmsh_physical_groups",
+   "checks": {
+    "gmsh_api": true,
+    "leitor": true,
+    "regras_semanticas": true,
+    "compilou": true,
+    "executou": false
+   },
+   "compilacao": "ok",
+   "execucao": "resultado_inconsistente",
+   "tentativas": 2,
+   "tempo_s": 158.0,
+   "resposta": "```cpp\n#include \"TPZGmshReader.h\"    // TPZGmshReader\n#include \"pzgmesh.h\"          // TPZGeoMesh\n#include \"pzcmesh.h\"          // TPZCompMesh\n#include \"Poisson/TPZMatPoisson.h\"  // TPZMatPoisson<STATE>\n#include \"TPZLinearAnalysis.h\"      // TPZLinearAnalysis\n#include \"TPZSSpStructMatrix.h\"     // TPZSSpStructMatrix\n#include \"pzskylstrmatrix.h\"        // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"           // TPZStepSolver\n#include \"TPZVTKGenerator.h\"        // TPZVTKGenerator\n#include \"pzmanvector.h\"            // TPZManVector\n#include \"pzfmatrix.h\"              // TPZFMatrix\n#include \"pzvec.h\"                  // TPZVec\n#include <iostream>\n#include <string>\n#include <fstream>\n\nenum EMatid { ENone, EDomain, EBC };\nconstexpr int nThreads{4};\n\nTPZGeoMesh *CreateGMesh();\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh);\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh);\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);\n\nint main() {\n    TPZGeoMesh *gmesh = CreateGMesh();\n    TPZCompMesh *cmesh = CreateCMesh(gmesh);\n    std::cout << \"NEquations: \" << cmesh->NEquations() << std::endl;\n    TPZLinearAnalysis an(cmesh);\n    SolveProblem(an, cmesh);\n    PrintResults(cmesh, \"lshape\");\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n\nTPZGeoMesh *CreateGMesh() {\n    // Build an L-shaped domain [0,1]x[0,1] minus [0.5,1]x[0.5,1] using the Gmsh C++ API.\n    // The mesh is written to lshape.msh and then read back with TPZGmshReader.\n    // NOTE: This requires linking against the Gmsh C++ API library (libgmsh).\n    // If the Gmsh API is not available in your build, replace this block with\n    // TPZGeoMeshTools::CreateGeoMeshOnGrid on a rectangular domain.\n    #ifdef HAVE_GMSH\n    #include \"gmsh.h\"\n    gmsh::initialize();\n    gmsh::model::add(\"lshape\");\n\n    // Outer square corners\n    int p1 = gmsh::model::geo::addPoint(0, 0, 0, 0.1);\n    int p2 = gmsh::model::geo::addPoint(1, 0, 0, 0.1);\n    int p3 = gmsh::model::geo::addPoint(1, 1, 0, 0.1);\n    int p4 = gmsh::model::geo::addPoint(0, 1, 0, 0.1);\n    // Re-entrant corner of the removed square\n    int p5 = gmsh::model::geo::addPoint(0.5, 0.5, 0, 0.1);\n    int p6 = gmsh::model::geo::addPoint(0.5, 1, 0, 0.1);\n    int p7 = gmsh::model::geo::addPoint(1, 0.5, 0, 0.1);\n\n    // Lines of the L-shaped boundary\n    int l1 = gmsh::model::geo::addLine(p1, p2);\n    int l2 = gmsh::model::geo::addLine(p2, p7);\n    int l3 = gmsh::model::geo::addLine(p7, p5);\n    int l4 = gmsh::model::geo::addLine(p5, p6);\n    int l5 = gmsh::model::geo::addLine(p6, p4);\n    int l6 = gmsh::model::geo::addLine(p4, p1);\n\n    int cloop = gmsh::model::geo::addCurveLoop({l1, l2, l3, l4, l5, l6});\n    int surface = gmsh::model::geo::addPlaneSurface({cloop});\n\n    gmsh::model::geo::synchronize();\n\n    // Physical groups: one for the domain, one for the whole boundary\n    gmsh::model::addPhysicalGroup(2, {surface}, EDomain);\n    gmsh::model::addPhysicalGroup(1, {l1, l2, l3, l4, l5, l6}, EBC);\n\n    gmsh::option::setNumber(\"Mesh.CharacteristicLengthMin\", 0.1);\n    gmsh::option::setNumber(\"Mesh.CharacteristicLengthMax\", 0.1);\n    gmsh::model::mesh::generate(2);\n    gmsh::write(\"lshape.msh\");\n    gmsh::finalize();\n    #endif\n\n    // Read the mesh back with NeoPZ\n    TPZGmshReader reader;\n    TPZGeoMesh *gmesh = reader.GeometricGmshMesh(\"lshape.msh\", nullptr, true);\n    return gmesh;\n}\n\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh) {\n    constexpr int dim{2};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(2);\n    cmesh->SetAllCreateFunctionsContinuous();\n\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {\n            result[0] = 1.;  // f(x,y) = 1\n        },\n        2);\n    cmesh->InsertMaterialObject(mat);\n\n    // Homogeneous Dirichlet boundary condition (type 0)\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    auto *bnd = mat->CreateBC(mat, EBC, 0, val1, val2);\n    cmesh->InsertMaterialObject(bnd);\n\n    cmesh->AutoBuild();\n    return cmesh;\n}\n\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n#ifdef PZ_USING_MKL\n    TPZSSpStructMatrix<STATE> strmat(cmesh);\n#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);\n    an.SetSolver(solver);\n\n    an.Assemble();\n    an.Solve();\n}\n\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile) {\n    constexpr int vtkRes{1};\n    TPZVec<std::string> fields = {\"Solution\", \"Derivative\"};\n    auto vtk = TPZVTKGenerator(cmesh, fields, plotfile, vtkRes);\n    vtk.SetNThreads(nThreads);\n    vtk.Do();\n}\n```\n\nThe program builds an L-shaped domain using the Gmsh C++ API (wrapped in `#ifdef HAVE_GMSH` so it compiles only when the Gmsh library is linked), writes `lshape.msh`, and reads it back with `TPZGmshReader::GeometricGmshMesh`. The computational mesh uses `TPZMatPoisson<STATE>` with a constant source term `f = 1` and homogeneous Dirichlet boundary conditions (`type = 0`) on the whole boundary. The system is assembled and solved with `TPZLinearAnalysis`, using `TPZSSpStructMatrix` with MKL Pardiso when available and `TPZSkylineStructMatrix` otherwise, and `ELDLt` as the direct solver for the symmetric system. Results are exported to VTK with `TPZVTKGenerator`, and the number of equations is printed to standard output.\n\n> ⚠️ **Warning:** this code ran, but produced an inconsistent result, and the automatic fixes did not solve it. Treat it as a draft and check the errors reported below.\n"
+  },
+  {
+   "caso": "i_json_comentario_erro",
+   "checks": {
+    "ignore_comments": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "inconclusivo",
+   "execucao": "nao_executada",
+   "tentativas": 1,
+   "tempo_s": 48.4,
+   "resposta": "O erro acontece porque o seu JSON contém comentários (`//` ou `/* */`) e você está chamando `json::parse(in)` sem a opção `ignore_comments = true`. O parser padrão do nlohmann::json não aceita comentários.\n\nA correção é passar o quarto argumento `true` na chamada de parse:\n\n```cpp\nconst json j = json::parse(in, nullptr, /*allow_exceptions=*/true, /*ignore_comments=*/true);\n```\n\nExemplo completo do trecho de leitura:\n\n```cpp\n#include <nlohmann/json.hpp>\n#include <fstream>\n#include <iostream>\n#include <stdexcept>\n\nusing json = nlohmann::json;\n\njson ReadJsonWithComments(const std::string &file) {\n    std::ifstream in(file);\n    if (!in) throw std::runtime_error(\"cannot open \" + file);\n    // ignore_comments = true permite // e /* */ no arquivo\n    return json::parse(in, nullptr, /*allow_exceptions=*/true, /*ignore_comments=*/true);\n}\n\nint main() {\n    try {\n        auto j = ReadJsonWithComments(\"problem.json\");\n        std::cout << \"Arquivo lido com sucesso\\n\";\n    } catch (const std::exception &e) {\n        std::cerr << \"Erro: \" << e.what() << '\\n';\n        return 1;\n    }\n    return 0;\n}\n```\n\nSe você não quiser depender do `ignore_comments`, a alternativa é remover manualmente os comentários do arquivo antes de passar para o parser, mas a opção acima é a forma direta e recomendada."
+  },
+  {
+   "caso": "i_json_lista_bcs",
+   "checks": {
+    "createbc": true,
+    "json": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "inconclusivo",
+   "execucao": "nao_executada",
+   "tentativas": 1,
+   "tempo_s": 45.2,
+   "resposta": "```cpp\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"TPZBndCondT.h\"\n#include \"pzcmesh.h\"\n#include \"pzfmatrix.h\"\n#include \"pzmanvector.h\"\n#include <nlohmann/json.hpp>\n\nusing json = nlohmann::json;\n\n// mat is the domain TPZMatPoisson<STATE> already created\n// cmesh is the TPZCompMesh already created\n// j is the parsed nlohmann::json object containing \"boundary_conditions\"\n\nfor (const auto &bcEntry : j[\"boundary_conditions\"]) {\n    int bcMatId = bcEntry[\"matid\"].get<int>();\n    int type = bcEntry[\"type\"].get<int>();   // 0 = Dirichlet, 1 = Neumann\n    STATE value = bcEntry[\"value\"].get<STATE>();\n\n    TPZFMatrix<STATE> val1(1, 1, 0.0);\n    TPZManVector<STATE, 1> val2(1, value);\n\n    TPZBndCondT<STATE> *bc = mat->CreateBC(mat, bcMatId, type, val1, val2);\n    cmesh->InsertMaterialObject(bc);\n}\n```\n\n`mat->CreateBC` creates the `TPZBndCondT<STATE>` object; `cmesh->InsertMaterialObject` registers it so the boundary elements receive the condition during assembly. `val1` is unused by `TPZMatPoisson` for Dirichlet and Neumann, and `val2` holds the prescribed value."
+  },
+  {
+   "caso": "i_eigen_autovalores_densos",
+   "checks": {
+    "eigen_solver": true,
+    "densa": true,
+    "regras_semanticas": true,
+    "compilou": true,
+    "executou": true
+   },
+   "compilacao": "ok",
+   "execucao": "ok",
+   "tentativas": 2,
+   "tempo_s": 140.1,
+   "resposta": "```cpp\n#include <Eigen/Dense>\n#include \"pzgmesh.h\"\n#include \"TPZGeoMeshTools.h\"\n#include \"MMeshType.h\"\n#include \"pzcmesh.h\"\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"pzfstrmatrix.h\"\n#include \"pzstepsolver.h\"\n#include \"pzmanvector.h\"\n#include \"pzfmatrix.h\"\n#include \"TPZVTKGenerator.h\"\n#include \"pzvec.h\"\n#include <iostream>\n#include <string>\n\nenum EMatid { ENone, EDomain, EBC };\n\nTPZGeoMesh *CreateGMesh(int nDiv) {\n    constexpr int dim{2};\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {nDiv, nDiv};\n    const TPZManVector<int, 5> matIds = {EDomain, EBC, EBC, EBC, EBC};\n    return TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        dim, minX, maxX, matIds, nDivs, MMeshType::ETriangular, true);\n}\n\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    constexpr int dim{2};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();\n\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {\n            result[0] = 1.;\n        },\n        pOrder);\n    cmesh->InsertMaterialObject(mat);\n\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    cmesh->InsertMaterialObject(mat->CreateBC(mat, EBC, 0, val1, val2));\n\n    cmesh->AutoBuild();\n    return cmesh;\n}\n\nint main() {\n    constexpr int pOrder{1};\n    constexpr int nDiv{4};\n\n    TPZGeoMesh *gmesh = CreateGMesh(nDiv);\n    TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);\n\n    TPZLinearAnalysis an(cmesh);\n    TPZFStructMatrix<STATE> strmat(cmesh);\n    an.SetStructuralMatrix(strmat);\n\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);\n    an.SetSolver(solver);\n\n    an.Assemble();\n\n    auto *K = dynamic_cast<TPZFMatrix<STATE> *>(an.MatrixSolver<STATE>().Matrix().operator->());\n    const Eigen::Map<Eigen::MatrixXd> Ke(&K->operator()(0, 0), K->Rows(), K->Cols());\n\n    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> eig(Ke);\n    std::cout << \"3 smallest eigenvalues:\\n\";\n    for (int i = 0; i < 3; ++i) {\n        std::cout << \"  lambda[\" << i << \"] = \" << eig.eigenvalues()[i] << '\\n';\n    }\n\n    TPZVec<std::string> fields = {\"Solution\", \"Derivative\"};\n    TPZVTKGenerator vtk(cmesh, fields, \"poisson2d\", 1);\n    vtk.Do();\n\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n```\n\nThe geometric mesh is built on a 4×4 grid of triangles with `TPZGeoMeshTools::CreateGeoMeshOnGrid`; the computational mesh uses continuous H1 elements (`SetAllCreateFunctionsContinuous`) with `TPZMatPoisson<STATE>` and homogeneous Dirichlet conditions. `TPZFStructMatrix<STATE>` stores the assembled stiffness matrix densely, which is appropriate for this small mesh. After `Assemble()`, the matrix is mapped into an `Eigen::Map<Eigen::MatrixXd>` without copying because `TPZFMatrix` is column-major like Eigen. `Eigen::SelfAdjointEigenSolver` returns eigenvalues in ascending order, so the first three entries are the smallest ones. Results are exported to VTK with `TPZVTKGenerator` for visualization in ParaView."
+  },
+  {
+   "caso": "i_metis_banda",
+   "checks": {
+    "renumeracao": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 54.9,
+   "resposta": "Sim. O METIS produz um ordenamento de preenchimento reduzido (fill-reducing ordering) que diminui drasticamente a largura de banda da matriz esparsa. Como o skyline armazena todos os elementos dentro da largura de banda, um bom ordenamento pode reduzir tanto o uso de memória quanto o tempo de fatoração.\n\nNo `TPZLinearAnalysis`, você passa o tipo de renumeramento no construtor:\n\n```cpp\n#include \"TPZLinearAnalysis.h\"\n#include \"pzskylstrmatrix.h\"\n#include \"pzstepsolver.h\"\nTPZLinearAnalysis an(cmesh, RenumType::EMetis);\n```\n\nIsso só funciona se o NeoPZ foi compilado com suporte ao METIS (`-DUSING_METIS=ON`), caso contrário a execução para em um `DebugStop`. Para usar em qualquer instalação, proteja com a macro `PZ_USING_METIS`:\n\n```cpp\n#ifdef PZ_USING_METIS\n    TPZLinearAnalysis an(cmesh, RenumType::EMetis);\n    std::cout << \"renumbering: METIS\\n\";\n#else\n    TPZLinearAnalysis an(cmesh); // renumeração padrão (Sloan/Cuthill-McKee)\n    std::cout << \"renumbering: default\\n\";\n#endif\n```\n\nO restante da configuração (matriz estrutural, solucionador, montagem e solução) continua igual:\n\n```cpp\nTPZSkylineStructMatrix<STATE> strmat(cmesh); // ou TPZSSpStructMatrix se tiver MKL/Eigen\nstrmat.SetNumThreads(4);\nan.SetStructuralMatrix(strmat);\n\nTPZStepSolver<STATE> solver;\nsolver.SetDirect(ELDLt); // adequado para sistemas simétricos (Poisson, etc.)\nan.SetSolver(solver);\n\nan.Assemble();\nan.Solve();\n```\n\n**Nota importante:** se o seu problema for simétrico definido positivo (ex.: equação de Poisson), o skyline com METIS já ajuda, mas uma matriz esparsa simétrica (`TPZSSpStructMatrix` com Pardiso/MKL ou Eigen) costuma escalar muito melhor em 3D do que o skyline, independentemente da renumeramento."
+  },
+  {
+   "caso": "i_lapack_autovetores",
+   "checks": {
+    "lapack": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "inconclusivo",
+   "execucao": "nao_executada",
+   "tentativas": 1,
+   "tempo_s": 27.8,
+   "resposta": "```cpp\n#include \"TPZLapackEigenSolver.h\"\n#include \"pzfmatrix.h\"\n#include \"pzmanvector.h\"\n#include <iostream>\n#include \"pzvec.h\"\n\n// K and M are TPZFMatrix<STATE> already assembled elsewhere\nTPZLapackEigenSolver<STATE> eig;\neig.SetMatrixA(new TPZFMatrix<STATE>(K));\neig.SetMatrixB(new TPZFMatrix<STATE>(M));\neig.SetAsGeneralised(true);\neig.SetNEigenpairs(1);\n\nTPZVec<CSTATE> w;\nTPZFMatrix<CSTATE> eigenVectors;\neig.SolveGeneralisedEigenProblem(w, eigenVectors);\n\nstd::cout << \"First eigenvalue: \" << w[0] << '\\n';\nstd::cout << \"First eigenvector:\\n\" << eigenVectors << '\\n';\n```\n\n`SolveGeneralisedEigenProblem` takes the eigenvalues vector and the eigenvectors matrix as arguments; `CSTATE` is the complex scalar type used by NeoPZ for eigenvalues."
+  },
+  {
+   "caso": "i_pardiso_aqui",
+   "checks": {
+    "esparsa": true,
+    "mkl": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 32.4,
+   "resposta": "Sim. Para usar o Pardiso, troque a matriz estrutural por `TPZSSpStructMatrix<STATE>` (sistema simétrico) e mantenha `SetDirect(ELDLt)`. O Pardiso só entra se o NeoPZ foi compilado com `USING_MKL=ON`; caso contrário, use `TPZSkylineStructMatrix` como fallback.\n\n```cpp\n#include \"TPZLinearAnalysis.h\"\n#include \"pzskylstrmatrix.h\"        // TPZSkylineStructMatrix (fallback)\n#include \"pzstepsolver.h\"           // TPZStepSolver\n\n#if defined(PZ_USING_MKL)\n#include \"TPZSSpStructMatrix.h\"     // TPZSSpStructMatrix → TPZSYsmpMatrixPardiso\n#endif\n\n// ... cmesh já criado ...\n\nTPZLinearAnalysis an(cmesh);\n\n#if defined(PZ_USING_MKL)\n    TPZSSpStructMatrix<STATE> strmat(cmesh);   // Pardiso (MKL)\n#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh); // skyline do NeoPZ\n#endif\n\nstrmat.SetNumThreads(4);\nan.SetStructuralMatrix(strmat);\n\nTPZStepSolver<STATE> step;\nstep.SetDirect(ELDLt);\nan.SetSolver(step);\n\nan.Assemble();\nan.Solve();\n```\n\nO `SetDirect(ELDLt)` continua igual: ele diz *como* fatorizar, e a matriz estrutural diz *quem* fatoriza (Pardiso com MKL, ou a skyline própria do NeoPZ sem MKL). Se o seu sistema for não-simétrico, use `TPZSpStructMatrix<STATE>` com `SetDirect(ELU)` em vez disso."
+  },
+  {
+   "caso": "i_mumps_nao_simetrico",
+   "checks": {
+    "nao_simetrica": true,
+    "lu": true,
+    "sem_cholesky": true,
+    "regras_semanticas": true
+   },
+   "compilacao": "ok",
+   "execucao": "nao_aplicavel",
+   "tentativas": 1,
+   "tempo_s": 35.6,
+   "resposta": "Use `TPZSpStructMatrix<STATE>` with `TPZStepSolver<STATE>::SetDirect(ELU)`. With MKL it creates a `TPZFYsmpMatrixPardiso` matrix and runs a LU factorization. In the symmetric case you would use `TPZSSpStructMatrix<STATE>` with `ELDLt` (or `ECholesky` if SPD), which creates `TPZSYsmpMatrixPardiso`; using the symmetric structural matrix for a non-symmetric operator silently drops half the matrix and gives a wrong system.\n\n```cpp\n#include \"TPZLinearAnalysis.h\"\n#include \"TPZSpStructMatrix.h\"\n#include \"pzstepsolver.h\"\n\nTPZLinearAnalysis an(cmesh);\nTPZSpStructMatrix<STATE> strmat(cmesh);\nstrmat.SetNumThreads(4);\nan.SetStructuralMatrix(strmat);\n\nTPZStepSolver<STATE> solver;\nsolver.SetDirect(ELU);\nan.SetSolver(solver);\n\nan.Assemble();\nan.Solve();\n```\n\nI am not sure whether `SetStructuralMatrix` takes the structural matrix by reference or by pointer in this exact NeoPZ version."
+  },
+  {
+   "caso": "i_pyvista_serie_tempo",
+   "checks": {
+    "pyvista": true,
+    "solution": true
+   },
+   "compilacao": "nao_executada",
+   "execucao": "nao_executada",
+   "tentativas": 1,
+   "tempo_s": 28.3,
+   "resposta": "Para ler os arquivos `heat.0.vtk`, `heat.1.vtk`, ... com PyVista e extrair o valor máximo do campo `Solution` ao longo dos passos, use o código abaixo.\n\n```python\nimport pyvista as pv\nimport glob\nimport numpy as np\n\n# 1. Lista os arquivos VTK ordenados pelo número do passo\nfiles = sorted(glob.glob(\"heat.*.vtk\"), key=lambda f: int(f.split(\".\")[1]))\n\nsteps = []\nmax_values = []\n\nfor f in files:\n    # 2. Lê o arquivo VTK\n    mesh = pv.read(f)\n    \n    # 3. Extrai o campo \"Solution\" (armazenado nos pontos)\n    if \"Solution\" not in mesh.point_data:\n        raise RuntimeError(f\"Campo 'Solution' não encontrado em {f}\")\n    \n    sol = mesh.point_data[\"Solution\"]\n    \n    # Se for vetorial, calcula a norma; se escalar, usa direto\n    if sol.ndim > 1:\n        val = np.linalg.norm(sol, axis=1)\n    else:\n        val = sol\n    \n    # 4. Valor máximo no passo atual\n    steps.append(int(f.split(\".\")[1]))\n    max_values.append(float(np.max(val)))\n\n# 5. Plota o valor máximo ao longo dos passos\nimport matplotlib.pyplot as plt\n\nplt.figure(figsize=(8, 5))\nplt.plot(steps, max_values, marker='o', linestyle='-')\nplt.xlabel(\"Passo de tempo\")\nplt.ylabel(\"Máximo de Solution\")\nplt.title(\"Evolução do valor máximo de Solution\")\nplt.grid(True)\nplt.tight_layout()\nplt.show()\n\n# Imprime os valores no console\nfor s, m in zip(steps, max_values):\n    print(f\"Passo {s}: max(Solution) = {m:.6e}\")\n```\n\n**O que cada parte faz:**\n- `glob.glob(\"heat.*.vtk\")` coleta todos os arquivos gerados pelo `TPZVTKGenerator`; o `sorted` com `key` garante que `heat.10.vtk` venha depois de `heat.9.vtk`.\n- `pv.read(f)` carrega o malha VTK do passo.\n- `mesh.point_data[\"Solution\"]` acessa o campo gravado pelo NeoPZ (o NeoPZ grava campos nodais por padrão no VTK).\n- `np.max(val)` pega o valor máximo do campo naquele passo.\n- O gráfico final mostra a evolução temporal desse máximo.\n\n**Requisitos:** `pip install pyvista numpy matplotlib`. Se o campo `Solution` for um vetor (ex: 2 ou 3 componentes), o código acima calcula a norma euclidiana antes de tirar o máximo."
+  }
+ ]
+}
