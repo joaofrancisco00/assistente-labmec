@@ -300,6 +300,43 @@ class TestRegrasSemanticas(unittest.TestCase):
         # Sem falar de Pardiso/MKL/MUMPS na pergunta, skyline + SetDirect e normal
         self.assertEqual(validar_semantica(bloco(errado), "Write the code"), [])
 
+    def test_lapack_sobrecargas_publicas_nao_avisam(self):
+        base = ("TPZLapackEigenSolver<STATE> eig; eig.SetMatrixA(new TPZFMatrix<STATE>(K));\n"
+                "TPZVec<CSTATE> w; TPZFMatrix<CSTATE> v;\n")
+        for chamada in ("eig.SolveGeneralisedEigenProblem(w, v);",
+                        "eig.SolveEigenProblem(w, v);", "eig.SolveEigenProblem(w);"):
+            self.assertNotIn("protected", self._avisos(base + chamada), chamada)
+        for chamada in ("eig.SolveGeneralisedEigenProblem(K, M, w);",
+                        "eig.SolveGeneralisedEigenProblem(K, M, w, v);",
+                        "eig.SolveEigenProblem(K, w, v);", "eig.SolveEigenProblem(K, w);"):
+            self.assertIn("protected", self._avisos(base + chamada), chamada)
+
+    def test_multifisica_so_avisa_quem_monta_a_malha(self):
+        so_material = ('#include "TPZMultiphysicsCompMesh.h"\n#include "TPZNullMaterialCS.h"\n'
+                       "void Insere(TPZMultiphysicsCompMesh *cmesh) {\n"
+                       "  cmesh->InsertMaterialObject(new TPZNullMaterialCS<STATE>(3, 1, 1)); }")
+        self.assertNotIn("BuildMultiphysicsSpace", self._avisos(so_material))
+        monta_errado = ("auto *cmesh = new TPZMultiphysicsCompMesh(gmesh);\n"
+                        "cmesh->InsertMaterialObject(mat);\ncmesh->AutoBuild();")
+        self.assertIn("BuildMultiphysicsSpace", self._avisos(monta_errado))
+        darcy_autobuild = "auto *mat = new TPZMixedDarcyFlow(1, 2);\ncmesh->AutoBuild();"
+        self.assertIn("BuildMultiphysicsSpace", self._avisos(darcy_autobuild))
+        certo = ("auto *cmesh = new TPZMultiphysicsCompMesh(gmesh);\n"
+                 "cmesh->BuildMultiphysicsSpace(active, meshvec);")
+        self.assertNotIn("BuildMultiphysicsSpace", self._avisos(certo))
+
+    def test_include_do_gmsh_esquecido_e_corrigido(self):
+        from pipeline.correction import _incluir_header_gmsh
+        resp = ("Program:\n\n```cpp\n#include \"pzgmesh.h\"\n\nint main() {\n"
+                "  gmsh::initialize();\n  gmsh::finalize();\n}\n```\n\nThe `gmsh::` calls ...")
+        novo, correcoes = _incluir_header_gmsh(resp)
+        self.assertEqual(len(correcoes), 1)
+        self.assertIn('#include "pzgmesh.h"\n#include <gmsh.h>\n', novo)
+        self.assertEqual(_incluir_header_gmsh(novo), (novo, []))
+        # so na prosa (sem bloco C++ que use gmsh::): nada a fazer
+        prosa = "Call `gmsh::initialize()` first.\n\n```cpp\nint x = 0;\n```"
+        self.assertEqual(_incluir_header_gmsh(prosa), (prosa, []))
+
     def test_json_parse_do_nome_do_arquivo(self):
         av = self._avisos('auto j = nlohmann::json::parse("problem.json");')
         self.assertIn("std::ifstream", av)

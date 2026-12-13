@@ -96,3 +96,14 @@ endforeach()
 add_executable(pardiso_sparse task_24_pardiso_sparse/pardiso_sparse.cpp)
 target_link_libraries(pardiso_sparse PRIVATE NeoPZ::pz)
 target_include_directories(pardiso_sparse PRIVATE ${PZ_INCLUDE_DIRS})
+
+# ── Uso real no LabMeC: hibrido com Lagrange/condensacao e solver iterativo (tasks 25–26) ──
+foreach(alvo_fonte
+        "hybrid_mixed_lagrange;task_25_hybrid_mixed_lagrange/hybrid_mixed_lagrange.cpp"
+        "iterative_solver;task_26_iterative_solver/iterative_solver.cpp")
+    list(GET alvo_fonte 0 alvo)
+    list(GET alvo_fonte 1 fonte)
+    add_executable(${alvo} ${fonte})
+    target_link_libraries(${alvo} PRIVATE NeoPZ::pz)
+    target_include_directories(${alvo} PRIVATE ${PZ_INCLUDE_DIRS})
+endforeach()

@@ -311,6 +311,42 @@ def _corrigir_includes_automaticamente(
     return "\n".join(linhas), correcoes
 
 
+_GMSH_USO_RE = re.compile(r"\bgmsh::")
+_GMSH_INCLUDE_RE = re.compile(r'#\s*include\s*[<"](?:[\w./]*/)?gmsh\.h(?:pp)?[>"]')
+
+
+def _incluir_header_gmsh(resposta: str) -> tuple:
+    """Poe `#include <gmsh.h>` no bloco C++ que usa gmsh:: sem incluir o header.
+
+    Na avaliacao de 2026-12-13 um programa completo com a API do Gmsh nao
+    compilou so por isso ('gmsh' has not been declared) e o retry nao
+    resolveu a tempo. A correcao e mecanica: o bloco que chama gmsh:: recebe
+    o include depois do ultimo #include (ou logo apos a cerca de abertura).
+    """
+    if not _GMSH_USO_RE.search(resposta) or _GMSH_INCLUDE_RE.search(resposta):
+        return resposta, []
+    linhas = resposta.split("\n")
+    aberto, inicio = False, None
+    for i, linha in enumerate(linhas):
+        m = _CERCA_RE.match(linha)
+        if not m:
+            continue
+        if not aberto:
+            aberto, inicio = True, (i if m.group(1).lower() in _LINGUAGENS_CPP else None)
+            continue
+        aberto = False
+        if inicio is None:
+            continue
+        bloco = linhas[inicio + 1:i]
+        if not any(_GMSH_USO_RE.search(l) and not l.lstrip().startswith("//") for l in bloco):
+            continue
+        includes = [inicio + 1 + j for j, l in enumerate(bloco) if re.match(r"\s*#\s*include\b", l)]
+        pos = (max(includes) + 1) if includes else inicio + 1
+        linhas.insert(pos, "#include <gmsh.h>")
+        return "\n".join(linhas), ["gmsh::: + #include <gmsh.h>"]
+    return resposta, []
+
+
 def _valor_enum_provavel(errado: str, validos: list):
     por_prefixo = [v for v in validos if v.startswith(errado)]
     if len(por_prefixo) == 1:

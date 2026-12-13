@@ -186,3 +186,13 @@ void PrintResults(TPZCompMesh *cmesh, const std::string &plotfile) {
   interface equations; keep it `false` until the plain solve works.
 - **`#include "TPZMixedDarcyFlow.h"` without the `DarcyFlow/` prefix** —
   does not compile.
+
+## Boundary conditions: no-flow needs a boundary element
+
+In the mixed formulation type 0 imposes the pressure and type 1 the normal
+flux. No-flow is a **type-1 condition with value 0 on boundary elements**:
+a boundary side left without a boundary element behaves as pressure = 0,
+not as no-flow (verified in `flows/hybrid-mixed-lagrange-condensation-complete-recipe.md`:
+the L2 pressure error goes from 1e-12 to 0.30). With
+`CreateGeoMeshOnGrid(..., createBoundEls=true)` the 2D boundary ids come in
+the order bottom, right, top, left: `matIds = {domain, bottom, right, top, left}`.

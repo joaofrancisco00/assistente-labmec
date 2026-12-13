@@ -107,6 +107,7 @@ from .correction import (
     _corrigir_classes_automaticamente,
     _corrigir_metodos_automaticamente,
     _corrigir_includes_automaticamente,
+    _incluir_header_gmsh,
     _corrigir_enums_automaticamente,
     _corrigir_namespaces_automaticamente,
     _corrigir_padroes_conhecidos,
@@ -365,6 +366,9 @@ def _verificar_resposta(
             resposta, class_header_index, collisions, headers_whitelist,
         )
         correcoes_automaticas.extend(correcoes_includes)
+
+        resposta, correcoes_gmsh = _incluir_header_gmsh(resposta)
+        correcoes_automaticas.extend(correcoes_gmsh)
 
         if correcoes_automaticas:
             print(f"  🔧 Corrigido automaticamente: {', '.join(correcoes_automaticas)}")

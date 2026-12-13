@@ -12,7 +12,10 @@ rules:
     aviso: "TPZElasticity3D has no planeStress/fx/fy arguments: the constructor is TPZElasticity3D(id, E, nu, TPZVec<STATE> &force) with a 3-entry force vector, and the boundary condition needs val1(3, 3) and val2 with 3 entries. Do not copy the TPZElasticity2D constructor."
 
   - nome: "Mixed Darcy - Multiphysics Mesh"
-    padrao: '\bTPZMixedDarcyFlow\b|\bTPZMultiphysicsCompMesh\b'
+    # So quando o codigo MONTA a malha: cria um TPZMultiphysicsCompMesh ou chama
+    # AutoBuild junto com o material misto. Antes bastava citar a classe (ate so no
+    # #include de um trecho que apenas insere um material) para o aviso aparecer.
+    padrao: '(?s)\bnew\s+TPZMultiphysicsCompMesh\b|\bTPZMultiphysicsCompMesh\s+\w+\s*[({;]|\bTPZMixedDarcyFlow\b.*\bAutoBuild\s*\(|\bAutoBuild\s*\(.*\bTPZMixedDarcyFlow\b'
     requer: '\bBuildMultiphysicsSpace\b|\bCreateApproximationSpace\b'
     incompativel_com: null
     aviso: "In the mixed formulation (TPZMixedDarcyFlow / TPZMultiphysicsCompMesh), you MUST use cmesh->BuildMultiphysicsSpace() and not AutoBuild() (or let TPZHDivApproxCreator::CreateApproximationSpace() build it)."
@@ -159,8 +162,13 @@ rules:
   - nome: "LAPACK eigen solver - public API"
     padrao: '\bTPZLapackEigenSolver\b'
     requer: null
-    incompativel_com: '\.Solve(?:Generalised)?EigenProblem\s*\(\s*\w+\s*,\s*\w+'
-    aviso: "The TPZLapackEigenSolver overloads that take the matrices (SolveEigenProblem(A, w) / SolveGeneralisedEigenProblem(A, B, w)) are protected. Use SetMatrixA(new TPZFMatrix<STATE>(A)), SetMatrixB(...) + SetAsGeneralised(true) and then Solve(w), with TPZVec<CSTATE> w."
+    # Protegidas: SolveEigenProblem(A, w[, v]) e SolveGeneralisedEigenProblem(A, B, w[, v]).
+    # Publicas: SolveEigenProblem(w[, v]) e SolveGeneralisedEigenProblem(w[, v]) — a regra
+    # antiga pegava qualquer chamada com 2 argumentos e acusava (w, vetores), que e publica.
+    # Com 2 argumentos, SolveEigenProblem so e a protegida se o 1o for uma matriz
+    # (nome com maiuscula: A, K, Kmat...), convencao das respostas.
+    incompativel_com: '\.SolveGeneralisedEigenProblem\s*\(\s*[^,()]+,\s*[^,()]+,|\.SolveEigenProblem\s*\(\s*[^,()]+,\s*[^,()]+,|\.SolveEigenProblem\s*\(\s*\*?[A-Z]\w*\s*,\s*\w+\s*\)'
+    aviso: "The TPZLapackEigenSolver overloads that take the matrices (SolveEigenProblem(A, w[, v]) / SolveGeneralisedEigenProblem(A, B, w[, v])) are protected. Use SetMatrixA(new TPZFMatrix<STATE>(A)), SetMatrixB(...) + SetAsGeneralised(true) and then the public SolveGeneralisedEigenProblem(w, eigenvectors) / SolveEigenProblem(w, eigenvectors) or Solve(w), with TPZVec<CSTATE> w and TPZFMatrix<CSTATE> eigenvectors."
 
   - nome: "METIS renumbering - guard"
     padrao: 'RenumType::EMetis'
