@@ -1598,6 +1598,36 @@ class TestProvedoresNvidiaEOpenAICompativel(unittest.TestCase):
             {"chat_template_kwargs": {"enable_thinking": False}},
         )
 
+    def test_obter_llm_com_modelo_preciso_troca_so_o_modelo(self):
+        import os
+
+        capturado = {}
+
+        def _fake_chat_openai(**kwargs):
+            capturado.update(kwargs)
+            return _LLMFalso("ok")
+
+        with patch.dict(os.environ, {"NVIDIA_API_KEY": "nvapi-teste"}, clear=True), \
+             patch.object(pipeline, "ChatOpenAI", side_effect=_fake_chat_openai), \
+             redirect_stdout(io.StringIO()):
+            pipeline.obter_llm("moonshotai/kimi-k3.1-pro")
+        self.assertEqual(capturado["model"], "moonshotai/kimi-k3.1-pro")
+        self.assertEqual(capturado["api_key"], "nvapi-teste")
+        self.assertNotIn("extra_body", capturado)  # enable_thinking é só do nemotron
+
+    def test_modelo_preciso_disponivel_so_com_chave_nvidia(self):
+        import os
+
+        casos = [
+            ({"NVIDIA_API_KEY": "nvapi-teste"}, True),
+            ({}, False),
+            ({"NVIDIA_API_KEY": "nvapi-teste", "USAR_LOCAL": "1"}, False),
+            ({"NVIDIA_API_KEY": "nvapi-teste", "LLM_API_KEY": "sk-x"}, False),
+        ]
+        for env, esperado in casos:
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                self.assertEqual(pipeline.modelo_preciso_disponivel(), esperado)
+
     def test_obter_llm_nvidia_com_thinking_ligado_omite_enable_thinking_false(self):
         import os
 

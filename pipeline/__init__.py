@@ -752,7 +752,8 @@ def gerar_codigo(
         consulta = f"{perg_ant}{sufixo_cls}\n{pergunta}"
     t0_rec = time.monotonic()
     eh_explicativa = _pergunta_e_explicativa(pergunta)
-    consulta, traduzida = consulta_para_busca(consulta, llm)
+    llm_rapido = getattr(ctx, "llm_rapido", None) if ctx is not None else None
+    consulta, traduzida = consulta_para_busca(consulta, llm_rapido or llm)
     h_docs, e_docs, w_docs, fontes = _recuperar_contexto(
         consulta, headers_db, examples_db, wiki_db,
         explicativa=eh_explicativa,
@@ -1041,7 +1042,8 @@ def gerar_codigo(
     return _anotar_falha_final(melhor_resultado)
 
 
-def obter_llm():
+def obter_llm(modelo: str | None = None):
+    """LLM do provedor configurado. `modelo` troca só o modelo da NVIDIA (opção do app)."""
     llm_cache.ativar_se_configurado()
     usar_local = os.environ.get("USAR_LOCAL", "").strip().lower() in ("1", "true", "yes", "sim")
     if not usar_local:
@@ -1060,7 +1062,7 @@ def obter_llm():
                 kwargs["base_url"] = base_url
             return ChatOpenAI(**kwargs)
         if os.environ.get("NVIDIA_API_KEY") and ChatOpenAI is not None:
-            modelo = os.environ.get("NVIDIA_MODEL") or NVIDIA_MODEL
+            modelo = modelo or os.environ.get("NVIDIA_MODEL") or NVIDIA_MODEL
             base_url = os.environ.get("NVIDIA_BASE_URL") or NVIDIA_BASE_URL
             thinking = os.environ.get("NVIDIA_THINKING", "0").strip().lower() in ("1", "true", "yes", "sim")
             kwargs = dict(
@@ -1086,6 +1088,13 @@ def obter_llm():
         exit(1)
     print(f"  💻 Usando modelo local ({OLLAMA_MODEL}) via Ollama ({type(local).__name__})...")
     return local
+
+
+def modelo_preciso_disponivel() -> bool:
+    """A opção de modelo só existe com a chave da NVIDIA (o id do modelo é do catálogo dela)."""
+    usar_local = os.environ.get("USAR_LOCAL", "").strip().lower() in ("1", "true", "yes", "sim")
+    return (not usar_local and bool(os.environ.get("NVIDIA_API_KEY"))
+            and not os.environ.get("LLM_API_KEY") and ChatOpenAI is not None)
 
 
 def main():

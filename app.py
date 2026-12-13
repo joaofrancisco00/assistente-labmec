@@ -20,15 +20,40 @@ from pathlib import Path
 
 import gradio as gr
 
+import dataclasses
+
 from pipeline import (
     gerar_codigo,
+    modelo_preciso_disponivel,
+    obter_llm,
     _registrar_interacao,
 )
+from pipeline.config import NVIDIA_MODEL_PRECISO
 from pipeline.agent import gerar_codigo_agente
 
 # ── Carga única (modelos, índices, whitelists) ─────────────────────────────────
 from pipeline.context import PipelineContext
 _ctx = PipelineContext.load()
+
+# ── Escolha do modelo (só com a chave da NVIDIA) ──────────────────────────────
+# "Fast" é o modelo do .env; "Accurate" é o Kimi, que na reserva tirou 4.89
+# contra ~3.85, mas leva minutos por resposta e às vezes fica sobrecarregado.
+MODELO_RAPIDO = "Fast (Nemotron, ~20-30 s)"
+MODELO_PRECISO = "Accurate (Kimi K3.1 Pro, 3-8 min)"
+_OPCAO_MODELO = modelo_preciso_disponivel()
+_ctx_preciso = None
+_ERROS_INDISPONIVEL = ("503", "502", "504", "429", "degraded", "overloaded", "too many requests")
+
+
+def _contexto_para(modelo: str):
+    """Contexto com o LLM escolhido; o Kimi é criado só no primeiro uso."""
+    global _ctx_preciso
+    if modelo != MODELO_PRECISO or not _OPCAO_MODELO:
+        return _ctx
+    if _ctx_preciso is None:
+        _ctx_preciso = dataclasses.replace(
+            _ctx, llm=obter_llm(NVIDIA_MODEL_PRECISO), llm_rapido=_ctx.llm)
+    return _ctx_preciso
 
 
 # ── Formatação da resposta final ───────────────────────────────────────────────
@@ -156,7 +181,7 @@ def _registrar_feedback(data: gr.LikeData):
 
 # ── Função de chat (generator: streaming na interface) ─────────────────────────
 
-def responder(mensagem, historico_ui, usar_agente=False):
+def responder(mensagem, historico_ui, usar_agente=False, modelo=MODELO_RAPIDO):
     # histórico do Gradio (messages) -> pares (pergunta, resposta) do pipeline
     pares = []
     pergunta_anterior = None
@@ -175,20 +200,26 @@ def responder(mensagem, historico_ui, usar_agente=False):
     fila = queue.Queue()
     resultado_final = {}
 
+    def rodar(ctx):
+        funcao = gerar_codigo_agente if usar_agente else gerar_codigo
+        return funcao(
+            mensagem, ctx,
+            historico=pares,
+            on_evento=lambda tipo, texto: fila.put((tipo, texto)),
+        )
+
     def trabalhar():
         try:
-            if usar_agente:
-                resultado = gerar_codigo_agente(
-                    mensagem, _ctx,
-                    historico=pares,
-                    on_evento=lambda tipo, texto: fila.put((tipo, texto)),
-                )
-            else:
-                resultado = gerar_codigo(
-                    mensagem, _ctx,
-                    historico=pares,
-                    on_evento=lambda tipo, texto: fila.put((tipo, texto)),
-                )
+            ctx = _contexto_para(modelo)
+            try:
+                resultado = rodar(ctx)
+            except Exception as e:
+                # Kimi fora do ar ou com fila cheia no catálogo: responde com o rápido
+                if ctx is _ctx or not any(t in str(e).lower() for t in _ERROS_INDISPONIVEL):
+                    raise
+                print(f"  ⚠️  Modelo preciso indisponível ({type(e).__name__}); usando o rápido.")
+                resultado = rodar(_ctx)
+                resultado["modelo_fallback"] = True
             resultado_final.update(resultado)
         except Exception as e:
             fila.put(("erro", f"{type(e).__name__}: {e}"))
@@ -222,7 +253,13 @@ def responder(mensagem, historico_ui, usar_agente=False):
     if resultado_final:
         _registrar_interacao(mensagem, resultado_final)
         cmake = resultado_final.get("cmake") if resultado_final["valido"] else ""
-        yield (resultado_final["resposta"] + (f"\n\n{cmake}" if cmake else "")
+        if resultado_final.get("modelo_fallback"):
+            aviso = "> ⚠️ The accurate model was unavailable, so this answer came from the fast one.\n\n"
+        elif modelo == MODELO_PRECISO and _OPCAO_MODELO:
+            aviso = "_Answered by the accurate model (Kimi K3.1 Pro)._\n\n"
+        else:
+            aviso = ""
+        yield (aviso + resultado_final["resposta"] + (f"\n\n{cmake}" if cmake else "")
                + _rodape(resultado_final))
 
 
@@ -261,7 +298,12 @@ demo = gr.ChatInterface(
         "What is the TPZGeoMesh class and what is it for?",
     ],
     additional_inputs=[
-        gr.Checkbox(label="Use Autonomous Agent (the LLM searches and compiles the code on its own before answering; requires Gemini — with the local model the standard pipeline is used)", value=False)
+        gr.Checkbox(label="Use Autonomous Agent (the LLM searches and compiles the code on its own before answering; requires Gemini — with the local model the standard pipeline is used)", value=False),
+        gr.Radio(
+            [MODELO_RAPIDO, MODELO_PRECISO], value=MODELO_RAPIDO, label="Model",
+            info="Accurate makes far fewer API mistakes but takes minutes per answer and always answers in English.",
+            visible=_OPCAO_MODELO,
+        ),
     ],
 )
 
