@@ -126,3 +126,6 @@ Public methods (exact declarations from the header):
 - `void Write(TPZStream &buf, int withclassid) const override`
 - `void Read(TPZStream &buf, void *context) override`
 - `template <class TVar> static void ConnectSolution(int64_t cindex, TPZCompMesh *cmesh, TPZFMatrix<TVar> &glob, TPZVec<TVar> &sol)`
+
+Does NOT exist (common mistakes):
+- Integral of a post-processing variable over some materials: `const std::set<int> domain = {EDomain}; TPZVec<STATE> v = cmesh->Integrate("Solution", domain);` (one entry per component; `an.Integrate(...)` is the same). Per element: `cel->IntegrateSolution(cel->Material()->VariableIndex("Solution"))`. No hand-written quadrature loop is needed.

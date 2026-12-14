@@ -84,6 +84,16 @@ rules:
     incompativel_com: '(?i)(?:=|\(|\bmat_?ids?)\s*\{\s*\w+\s*,\s*(?:(?:(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:bottom|inferior|baixo|base))\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:right|direit))\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:top|superior|topo|cima))\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*(?=\w*(?:bottom|inferior|baixo|base|right|direit|top|superior|topo|cima|left|esquerd))(?!\w*(?:left|esquerd))\w+))\s*\}'
     aviso: "TPZGeoMeshTools::CreateGeoMeshOnGrid assigns the 2D boundary ids in the order bottom (y = min), right (x = max), top (y = max), left (x = min): matIds = {domain, bottom, right, top, left}. A boundary id named after one side is in the slot of another side, so its condition is applied on the wrong boundary. Reorder matIds (e.g. {EDomain, EBCBottom, EBCRight, EBCTop, EBCLeft})."
 
+  # Setters inventados para a elasticidade (o modelo os tira de outras
+  # bibliotecas): E, nu e a forca de corpo so entram pelo construtor.
+  # SetDensity/SetGravity existem em outras classes, por isso a regra so
+  # olha codigo que usa TPZElasticity2D/3D.
+  - nome: "TPZElasticity - E, nu and body force in the constructor"
+    padrao: '\bTPZElasticity(?:2D|3D)\b'
+    requer: null
+    incompativel_com: '(?:->|\.)\s*(?:SetYoungModulus|SetPoissonRatio|SetPoisson|SetThickness|SetYoung|SetE|SetNu|SetDensity|SetGravity)\s*\('
+    aviso: "TPZElasticity2D/TPZElasticity3D have no SetYoungModulus, SetPoissonRatio, SetThickness, SetE, SetNu, SetDensity or SetGravity. Pass E, nu and the body force in the constructor: new TPZElasticity2D(id, E, nu, fx, fy, planeStress) (planeStress 1 = plane stress, 0 = plane strain; thickness is 1; self-weight is fy = -rho*g) or new TPZElasticity3D(id, E, nu, force) with TPZManVector<STATE, 3> force = {fx, fy, fz}."
+
   - nome: "Request for 1D - no CreateGeoMeshOnGrid"
     pergunta: '(?i)\b1\s*-?\s*d\b|one[- ]dimensional|unidimensional'
     padrao: null
@@ -203,6 +213,16 @@ rules:
     requer: null
     incompativel_com: '#\s*if(?:def)?\s*\(?\s*(?:defined\s*\(?\s*)?PZ_LOG\b[^\n]*\n(?:[^\n]*\n){0,3}?[ \t]*#\s*include\s*[<"]pzlog\.h'
     aviso: "Include pzlog.h UNCONDITIONALLY, before any #ifdef PZ_LOG: the header exists in every NeoPZ build and it is what brings PZ_LOG in (through pz_config.h). With the include inside #ifdef PZ_LOG the macro is never defined and the logging never turns on. Only the logger declaration and the LOGPZ_DEBUG/INFO calls go inside #ifdef PZ_LOG."
+
+  # TPZLapackEigenSolver so aceita TPZFMatrix/TPZSBMatrix (dynamic_cast em
+  # TPZLapackEigenSolver.cpp, senao DebugStop "Unsupported type"). Dispara so
+  # quando a matriz skyline/esparsa e a que vai para o TPZEigenAnalysis: um
+  # TPZLinearAnalysis com skyline no mesmo arquivo nao conta.
+  - nome: "LAPACK eigen solver - dense structural matrix"
+    padrao: '\bTPZLapackEigenSolver\b'
+    requer: null
+    incompativel_com: '(?s)\bTPZEigenAnalysis\s*\*?\s*(\w+)\b.*?\bTPZ(?:Skyline|SkylineNSym|Sp|SSp)StructMatrix\s*(?:<[^;{}()]*?>)?\s*\*?\s*(\w+)\b.*?\b\1\s*(?:\.|->)\s*SetStructuralMatrix\s*\(\s*\*?\s*\2\s*\)|\bTPZ(?:Skyline|SkylineNSym|Sp|SSp)StructMatrix\s*(?:<[^;{}()]*?>)?\s*\*?\s*(\w+)\b.*?\bTPZEigenAnalysis\s*\*?\s*(\w+)\b.*?\b\4\s*(?:\.|->)\s*SetStructuralMatrix\s*\(\s*\*?\s*\3\s*\)'
+    aviso: "TPZLapackEigenSolver accepts only a dense TPZFMatrix or a symmetric band TPZSBMatrix: the structural matrix given to the TPZEigenAnalysis must be TPZFStructMatrix<STATE> (#include \"pzfstrmatrix.h\"). With TPZSkylineStructMatrix, TPZSpStructMatrix or TPZSSpStructMatrix it aborts at run time with 'ERROR:Unsupported type'. For a large sparse problem use TPZKrylovEigenSolver<STATE> instead."
 
   - nome: "LAPACK eigen solver - complex eigenvalues"
     padrao: '\bTPZLapackEigenSolver\b'

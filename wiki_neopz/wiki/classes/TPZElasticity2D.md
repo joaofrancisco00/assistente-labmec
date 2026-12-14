@@ -41,3 +41,8 @@ Public methods (exact declarations from the header):
 - `int ClassId() const override`
 - `void Read(TPZStream &buf, void *context) override`
 - `void Write(TPZStream &buf, int withclassid) const override`
+
+Does NOT exist (common mistakes):
+- E, nu and the body force go ONLY in the constructor: `auto *mat = new TPZElasticity2D(EDomain, E, nu, fx, fy, planeStress);` (`planeStress` 1 = plane stress, 0 = plane strain; thickness is 1; self-weight is `fy = -rho * g`). `SetYoungModulus`, `SetPoissonRatio`, `SetThickness`, `SetE`, `SetNu`, `SetDensity`, `SetGravity` do NOT exist, and `SetElasticity(E, nu)` does not reach the constitutive law (stresses come out zero).
+- Boundary conditions `mat->CreateBC(mat, id, type, val1, val2)` with `TPZFMatrix<STATE> val1(2, 2, 0.)` and `TPZManVector<STATE, 2> val2`: **0** = imposed displacement (ux, uy) (clamped = 0, 0); **1** = traction (tx, ty) per unit length (free side = 0, 0; tip load P on a side of height H = (0, -P/H)); **2** = springs (val1) + traction; **3** = roller, zero displacement in the directions where val2 is non-zero ((1, 0) fixes ux); **4** = stress tensor in val1.
+- Post-processing names: `"Displacement"`, `"SigmaX"`, `"SigmaY"`, `"TauXY"`, `"Stress"`, `"Strain"` (not `"Solution"`). Cantilever, plate and tip-deflection check: `cantilever-beam-plate-complete-recipe.md`.

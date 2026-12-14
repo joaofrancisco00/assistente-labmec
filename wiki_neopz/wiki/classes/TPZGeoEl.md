@@ -159,3 +159,6 @@ Public methods (exact declarations from the header):
 - `virtual int ProjectBissectionInParametricDomain(TPZVec<REAL> &qsi, TPZVec<REAL> &qsiInDomain) = 0`
 - `int64_t Index() const`
 - `static int GetVTK_ElType(TPZGeoEl *gel)`
+
+Does NOT exist (common mistakes):
+- Measure of an element: `gel->Volume()` (area in 2D, length in 1D, volume in 3D); one side: `gel->SideArea(side)`. `TPZGeoEl::Area()` does NOT exist; the total of a material is `gmesh->Area(matid)`.

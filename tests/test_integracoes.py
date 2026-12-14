@@ -337,6 +337,37 @@ class TestRegrasSemanticas(unittest.TestCase):
         self.assertFalse(any(aviso in a for a in validar_semantica(certa)))
         self.assertFalse(any(aviso in a for a in validar_semantica(neutra)))
 
+    def test_lapack_so_com_matriz_densa(self):
+        aviso = "accepts only a dense TPZFMatrix"
+        cabeca = "TPZLapackEigenSolver<STATE> solver;\n"
+        errado = cabeca + ("TPZEigenAnalysis an(cmesh);\n"
+                           "TPZSkylineStructMatrix<STATE> strmat(cmesh);\n"
+                           "an.SetStructuralMatrix(strmat);\nan.SetSolver(solver);")
+        errado_ordem = cabeca + ("TPZSSpStructMatrix<STATE> sp(cmesh);\n"
+                                 "TPZEigenAnalysis *an = new TPZEigenAnalysis(cmesh);\n"
+                                 "an->SetStructuralMatrix(sp);")
+        certo = cabeca + ("TPZEigenAnalysis an(cmesh);\n"
+                          "TPZFStructMatrix<STATE> strmat(cmesh);\nan.SetStructuralMatrix(strmat);")
+        # skyline num TPZLinearAnalysis separado, densa no problema de autovalor
+        misto = cabeca + ("TPZLinearAnalysis lin(cmesh);\n"
+                          "TPZSkylineStructMatrix<STATE> sky(cmesh);\nlin.SetStructuralMatrix(sky);\n"
+                          "TPZEigenAnalysis an(cmesh);\n"
+                          "TPZFStructMatrix<STATE> dense(cmesh);\nan.SetStructuralMatrix(dense);")
+        self.assertTrue(any(aviso in a for a in validar_semantica(errado)))
+        self.assertTrue(any(aviso in a for a in validar_semantica(errado_ordem)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(certo)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(misto)))
+
+    def test_setters_inventados_da_elasticidade(self):
+        aviso = "no SetYoungModulus"
+        errado = ("auto *mat = new TPZElasticity2D(EDomain);\n"
+                  "mat->SetYoungModulus(200.);\nmat->SetPoissonRatio(0.3);")
+        certo = "auto *mat = new TPZElasticity2D(EDomain, 200., 0.3, 0., -1., 1);"
+        outra_classe = "group->SetDensity(2.);"   # TPZSBFemElementGroup::SetDensity existe
+        self.assertTrue(any(aviso in a for a in validar_semantica(errado)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(certo)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(outra_classe)))
+
     def test_include_do_gmsh_esquecido_e_corrigido(self):
         from pipeline.correction import _incluir_header_gmsh
         resp = ("Program:\n\n```cpp\n#include \"pzgmesh.h\"\n\nint main() {\n"

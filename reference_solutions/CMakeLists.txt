@@ -107,3 +107,8 @@ foreach(alvo_fonte
     target_link_libraries(${alvo} PRIVATE NeoPZ::pz)
     target_include_directories(${alvo} PRIVATE ${PZ_INCLUDE_DIRS})
 endforeach()
+
+# ── Elasticidade com contorno por lado: viga engastada e placa (task 27) ──
+add_executable(cantilever_plate task_27_cantilever_plate/cantilever_plate.cpp)
+target_link_libraries(cantilever_plate PRIVATE NeoPZ::pz)
+target_include_directories(cantilever_plate PRIVATE ${PZ_INCLUDE_DIRS})

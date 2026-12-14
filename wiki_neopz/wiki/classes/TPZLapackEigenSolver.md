@@ -23,4 +23,5 @@ Public methods (exact declarations from the header):
 
 Does NOT exist (common mistakes):
 - Unrelated to the Eigen3 library: needs LAPACK (`#ifdef PZ_USING_LAPACK`).
+- Accepts ONLY a dense `TPZFMatrix` (`TPZFStructMatrix<STATE>`, `#include "pzfstrmatrix.h"`) or a symmetric band `TPZSBMatrix`. With `TPZSkylineStructMatrix`, `TPZSpStructMatrix` or `TPZSSpStructMatrix` it aborts at run time with `ERROR:Unsupported type` (`DebugStop`). For a large sparse problem use `TPZKrylovEigenSolver<STATE>`.
 - `SolveEigenProblem(A, w)` / `SolveGeneralisedEigenProblem(A, B, w)` are protected. Public flow: `eig.SetMatrixA(new TPZFMatrix<STATE>(K)); eig.SetMatrixB(new TPZFMatrix<STATE>(M)); eig.SetAsGeneralised(true); TPZVec<CSTATE> w; eig.Solve(w);` (eigenvalues are complex: `CSTATE`).

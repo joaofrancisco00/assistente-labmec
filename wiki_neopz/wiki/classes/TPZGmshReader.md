@@ -34,3 +34,7 @@ Public methods (exact declarations from the header):
 - `int NLines()`
 - `int NPoints()`
 - `int Dimension()`
+
+Does NOT exist (common mistakes):
+- Reads Gmsh `.msh` files (format 3 or 4, detected from the file): `TPZGmshReader reader; TPZGeoMesh *gmesh = reader.GeometricGmshMesh("mesh.msh");`. `ReadGmsh`, `LoadMesh`, `Read` do NOT exist. Every domain and boundary entity must belong to a Physical Group in Gmsh, otherwise it gets no material id.
+- Two ways to map Physical Names to material ids: (A) choose the ids BEFORE reading: `TPZManVector<std::map<std::string, int>, 4> dim_name_tag(4); dim_name_tag[2]["Domain"] = EDomain; dim_name_tag[1]["Boundary"] = EBC; reader.SetDimNamePhysical(dim_name_tag); TPZGeoMesh *gmesh = reader.GeometricGmshMesh("mesh.msh", nullptr, false);` (the 3rd argument `false` skips elements of groups not in the map); (B) read the tags stored in the file: `TPZGeoMesh *gmesh = reader.GeometricGmshMesh("mesh.msh"); auto &names = reader.GetDimNamePhysical(); int domainId = names[2]["Domain"];`.

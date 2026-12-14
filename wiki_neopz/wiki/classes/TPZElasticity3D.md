@@ -48,3 +48,7 @@ Public methods (exact declarations from the header):
 - `virtual void Read(TPZStream &buf, void *context) override`
 - `virtual int ClassId() const override`
 - `virtual TPZMaterial * NewMaterial() const override`
+
+Does NOT exist (common mistakes):
+- E, nu and the body force go in the constructor: `TPZManVector<STATE, 3> force = {0., 0., -rho * g}; auto *mat = new TPZElasticity3D(EDomain, E, nu, force);` (`force` must be an lvalue). There is no `SetYoungModulus`, `SetPoissonRatio`, `SetDensity` or `SetGravity`.
+- Boundary conditions: `TPZFMatrix<STATE> val1(3, 3, 0.)`, `TPZManVector<STATE, 3> val2`; types **0** = imposed displacement, **1** = traction, **2** = springs, **3** = zero displacement in the directions where val2 is non-zero, **4** = stress tensor in val1, **5**/**6** = Dirichlet on x only / y only.

@@ -169,16 +169,40 @@ _NOTAS_CARDS = {
     ],
     "TPZEigenAnalysis": [
         "Unrelated to the Eigen3 library: it solves eigen*value* problems and needs LAPACK (`PZ_USING_LAPACK`), not `USING_EIGEN`. Never guard it with `#ifdef PZ_USING_EIGEN`.",
+        "Results after `an.Assemble(); an.Solve();`: `TPZVec<CSTATE> &w = an.GetEigenvalues();` and `TPZFMatrix<CSTATE> &v = an.GetEigenvectors();` (from `TPZEigenAnalysisBase`; `Eigenvalues()`/`Eigenvectors()` without `Get` do NOT exist).",
         "`EigenSolver()` is a template: `an.EigenSolver<STATE>()` — `an.EigenSolver()` without `<STATE>` does not compile. Eigenvalues are complex: `TPZVec<CSTATE> w`, never `TPZVec<STATE>`.",
         "A generalised problem K x = lambda M x in `TPZEigenAnalysis` needs a material implementing `TPZMatGeneralisedEigenVal`; `TPZMatPoisson` is not one. For a small problem assemble K and M with `TPZFStructMatrix` and use `TPZLapackEigenSolver` directly (see the metis-lapack-eigen recipe).",
     ],
     "TPZLapackEigenSolver": [
         "Unrelated to the Eigen3 library: needs LAPACK (`#ifdef PZ_USING_LAPACK`).",
+        "Accepts ONLY a dense `TPZFMatrix` (`TPZFStructMatrix<STATE>`, `#include \"pzfstrmatrix.h\"`) or a symmetric band `TPZSBMatrix`. With `TPZSkylineStructMatrix`, `TPZSpStructMatrix` or `TPZSSpStructMatrix` it aborts at run time with `ERROR:Unsupported type` (`DebugStop`). For a large sparse problem use `TPZKrylovEigenSolver<STATE>`.",
         "`SolveEigenProblem(A, w)` / `SolveGeneralisedEigenProblem(A, B, w)` are protected. Public flow: `eig.SetMatrixA(new TPZFMatrix<STATE>(K)); eig.SetMatrixB(new TPZFMatrix<STATE>(M)); eig.SetAsGeneralised(true); TPZVec<CSTATE> w; eig.Solve(w);` (eigenvalues are complex: `CSTATE`).",
     ],
     "TPZGeoMeshTools": [
         "1D mesh on [x0, x1] with n elements: `TPZManVector<int, 3> matIds = {EDomain, EBCLeft, EBCRight}; TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMesh1D(0., 1., n, matIds, true);` (matids has 3 entries with boundary point elements, 1 without; it leaves `gmesh->Dimension()` at -1, so call `gmesh->SetDimension(1);` or pass the dimension explicitly). NEVER `CreateGeoMeshOnGrid(1, ...)` and NEVER `MMeshType::ENoType`.",
         "`CreateGeoMeshOnGrid` ONLY supports `dim = 2` or `dim = 3` (calling it with `dim = 1` triggers `DebugStop()` at runtime). For 1D meshes, use `TPZGeoMeshTools::CreateGeoMesh1D(...)` or allocate nodes manually (`gmesh->NodeVec().AllocateNewElement()`) and create `EOned` elements with `gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex)`.",
+    ],
+    "TPZElasticity2D": [
+        "E, nu and the body force go ONLY in the constructor: `auto *mat = new TPZElasticity2D(EDomain, E, nu, fx, fy, planeStress);` (`planeStress` 1 = plane stress, 0 = plane strain; thickness is 1; self-weight is `fy = -rho * g`). `SetYoungModulus`, `SetPoissonRatio`, `SetThickness`, `SetE`, `SetNu`, `SetDensity`, `SetGravity` do NOT exist, and `SetElasticity(E, nu)` does not reach the constitutive law (stresses come out zero).",
+        "Boundary conditions `mat->CreateBC(mat, id, type, val1, val2)` with `TPZFMatrix<STATE> val1(2, 2, 0.)` and `TPZManVector<STATE, 2> val2`: **0** = imposed displacement (ux, uy) (clamped = 0, 0); **1** = traction (tx, ty) per unit length (free side = 0, 0; tip load P on a side of height H = (0, -P/H)); **2** = springs (val1) + traction; **3** = roller, zero displacement in the directions where val2 is non-zero ((1, 0) fixes ux); **4** = stress tensor in val1.",
+        "Post-processing names: `\"Displacement\"`, `\"SigmaX\"`, `\"SigmaY\"`, `\"TauXY\"`, `\"Stress\"`, `\"Strain\"` (not `\"Solution\"`). Cantilever, plate and tip-deflection check: `cantilever-beam-plate-complete-recipe.md`.",
+    ],
+    "TPZElasticity3D": [
+        "E, nu and the body force go in the constructor: `TPZManVector<STATE, 3> force = {0., 0., -rho * g}; auto *mat = new TPZElasticity3D(EDomain, E, nu, force);` (`force` must be an lvalue). There is no `SetYoungModulus`, `SetPoissonRatio`, `SetDensity` or `SetGravity`.",
+        "Boundary conditions: `TPZFMatrix<STATE> val1(3, 3, 0.)`, `TPZManVector<STATE, 3> val2`; types **0** = imposed displacement, **1** = traction, **2** = springs, **3** = zero displacement in the directions where val2 is non-zero, **4** = stress tensor in val1, **5**/**6** = Dirichlet on x only / y only.",
+    ],
+    "TPZGeoEl": [
+        "Measure of an element: `gel->Volume()` (area in 2D, length in 1D, volume in 3D); one side: `gel->SideArea(side)`. `TPZGeoEl::Area()` does NOT exist; the total of a material is `gmesh->Area(matid)`.",
+    ],
+    "TPZCompMesh": [
+        "Integral of a post-processing variable over some materials: `const std::set<int> domain = {EDomain}; TPZVec<STATE> v = cmesh->Integrate(\"Solution\", domain);` (one entry per component; `an.Integrate(...)` is the same). Per element: `cel->IntegrateSolution(cel->Material()->VariableIndex(\"Solution\"))`. No hand-written quadrature loop is needed.",
+    ],
+    "TPZGmshReader": [
+        "Reads Gmsh `.msh` files (format 3 or 4, detected from the file): `TPZGmshReader reader; TPZGeoMesh *gmesh = reader.GeometricGmshMesh(\"mesh.msh\");`. `ReadGmsh`, `LoadMesh`, `Read` do NOT exist. Every domain and boundary entity must belong to a Physical Group in Gmsh, otherwise it gets no material id.",
+        "Two ways to map Physical Names to material ids: (A) choose the ids BEFORE reading: `TPZManVector<std::map<std::string, int>, 4> dim_name_tag(4); dim_name_tag[2][\"Domain\"] = EDomain; dim_name_tag[1][\"Boundary\"] = EBC; reader.SetDimNamePhysical(dim_name_tag); TPZGeoMesh *gmesh = reader.GeometricGmshMesh(\"mesh.msh\", nullptr, false);` (the 3rd argument `false` skips elements of groups not in the map); (B) read the tags stored in the file: `TPZGeoMesh *gmesh = reader.GeometricGmshMesh(\"mesh.msh\"); auto &names = reader.GetDimNamePhysical(); int domainId = names[2][\"Domain\"];`.",
+    ],
+    "TPZKrylovEigenSolver": [
+        "Arnoldi (Krylov) eigensolver for large sparse problems (`#include \"TPZKrylovEigenSolver.h\"`): it only needs products with the matrix, so sparse or skyline structural matrices are fine. `TPZKrylovEigenSolver<STATE> solver; solver.SetNEigenpairs(nev); solver.SetKrylovDim(10 * nev); solver.SetAsGeneralised(false);` then `an.SetSolver(solver);`. For eigenvalues near a target use shift-and-invert: `TPZSTShiftAndInvert<STATE> st; st.SetShift(target); solver.SetSpectralTransform(st);` (`TPZSpectralTransform.h`).",
     ],
     "TPZLinearAnalysis": [
         "Inherits from `TPZAnalysis` (so these real methods are available on `TPZLinearAnalysis` even though declared in `TPZAnalysis.h`): `SetExact(std::function<void(const TPZVec<REAL> &loc, TPZVec<STATE> &u, TPZFMatrix<STATE> &gradU)> exact, int pOrder)`, `PostProcessError(TPZVec<REAL> &errors, bool store_error = true, std::ostream &out = std::cout)`, `SetStructuralMatrix`, `SetSolver`, `Assemble`, `Solve`, `Run`, `Solution`.",
