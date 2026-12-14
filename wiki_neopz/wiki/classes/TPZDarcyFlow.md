@@ -29,4 +29,5 @@ Public methods (exact declarations from the header):
 - `void Print(std::ostream & out) const override`
 
 Does NOT exist (common mistakes):
+- H1 Darcy or heat conduction with coefficient k: -div(k grad u) = f. Boundary types: **0** Dirichlet u = val2[0]; **1** Neumann k du/dn = val2[0] (outward); **2** Robin k du/dn + val1(0,0) u = val2[0]. Post-processing: `"Solution"`/`"Pressure"`, `"Derivative"`, `"Flux"` (= -k grad u).
 - Always call `mat->SetConstantPermeability(k);` in H1 Darcy. Inherits `SetForcingFunction` and `CreateBC` from `TPZMatBase`; exact errors are computed via `TPZLinearAnalysis::SetExact(exactSol, pOrder)` + `TPZManVector<REAL, 3> errors(3, 0.0); an.PostProcessError(errors, false);` (**always** pre-allocate `errors` with size 3 — an empty `TPZVec<REAL> errors;` triggers `DebugStop`; do NOT call `EvaluateError` directly on `TPZCompMesh`).

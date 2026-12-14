@@ -364,6 +364,34 @@ class TestRegrasSemanticas(unittest.TestCase):
         self.assertFalse(any(aviso in a for a in validar_semantica(certo)))
         self.assertFalse(any(aviso in a for a in validar_semantica(misto)))
 
+    def test_grid_com_dimensao_1(self):
+        nome = "CreateGeoMesh1D"
+        errado = "constexpr int dim{1};\nreturn TPZGeoMeshTools::CreateGeoMeshOnGrid(\n    dim, minX, maxX, matIds, nDivs, t, true);"
+        certo = "constexpr int dim{2};\nreturn TPZGeoMeshTools::CreateGeoMeshOnGrid(dim, minX, maxX, matIds, nDivs, t, true);"
+        self.assertTrue(any(nome in a for a in validar_semantica(errado)))
+        self.assertFalse(any(nome in a for a in validar_semantica(certo)))
+
+    def test_robin_no_poisson(self):
+        aviso = "TPZMatPoisson has no Robin condition"
+        poisson = "auto *mat = new TPZMatPoisson<STATE>(EDomain, 2);\n"
+        errado = poisson + "auto *bnd = mat->CreateBC(mat, ERight, 2, val1, val2);"
+        certo = poisson + "auto *bnd = mat->CreateBC(mat, ERight, 1, val1, val2);"
+        darcy = "auto *mat = new TPZDarcyFlow(EDomain, 2);\nauto *bnd = mat->CreateBC(mat, ERight, 2, val1, val2);\n// not TPZMatPoisson"
+        self.assertTrue(any(aviso in a for a in validar_semantica(errado)))
+        for ok in (certo, darcy):
+            self.assertFalse(any(aviso in a for a in validar_semantica(ok)))
+
+    def test_ordem_dos_contornos_3d(self):
+        aviso = "In 3D, TPZGeoMeshTools::CreateGeoMeshOnGrid"
+        grid = "TPZGeoMeshTools::CreateGeoMeshOnGrid(3, minX, maxX, matIds, nDivs, t, true);\n"
+        errada = grid + "const TPZManVector<int, 7> matIds = {EDomain, EBottom, ETop, ESide, ESide, ESide, ESide};"
+        certa = grid + "const TPZManVector<int, 7> matIds = {EDomain, EBottom, ESide, ESide, ESide, ESide, ETop};"
+        neutra = grid + "const TPZManVector<int, 7> matIds = {EDomain, EBC, EBC, EBC, EBC, EBC, EBC};"
+        plano = grid + "const TPZManVector<int, 5> matIds = {EDomain, EBottom, ERight, ETop, ELeft};"
+        self.assertTrue(any(aviso in a for a in validar_semantica(errada)))
+        for ok in (certa, neutra, plano):
+            self.assertFalse(any(aviso in a for a in validar_semantica(ok)))
+
     def test_poisson_sem_setter_de_condutividade(self):
         aviso = "has no SetParameters"
         errado = "auto *mat = new TPZMatPoisson<STATE>(1, 2);\nmat->SetParameters(k, 0.);"
@@ -592,6 +620,8 @@ class TestExpansaoDominio(unittest.TestCase):
         self.assertIn("TPZGeoEl", c("print the area of each element"))
         self.assertIn("TPZCompMesh", c("integrate the solution over the domain"))
         self.assertIn("TPZSkylineStructMatrix", c("assemble with several threads"))
+        self.assertIn("TPZDarcyFlow", c("a Robin condition on the right edge"))
+        self.assertIn("TPZCompMesh", c("solve Helmholtz with complex unknowns"))
 
 
 if __name__ == "__main__":

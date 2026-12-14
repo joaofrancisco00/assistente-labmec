@@ -161,6 +161,9 @@ MAPA_INTENCAO_CLASSE = {
     ],
     r"(?<!de )poisson(?!'?s?\s+ratio)|laplac": ["TPZMatPoisson", "TPZGeoMeshTools"],
     r"thread|paralel|parallel|multithread": ["TPZSkylineStructMatrix"],
+    r"robin|convec\w* (?:boundary|condition)|condutivid|conductivit|permeabilid|permeabilit": ["TPZDarcyFlow"],
+    r"complex|complexo|helmholtz|\bcstate\b": ["TPZMatPoisson", "TPZCompMesh"],
+    r"(?:error|erro)\w* (?:of|per|por|de) (?:each |cada )?element|element-?wise error|erro por elemento": ["TPZCompMesh"],
     r"\bintegra\w*\b.{0,40}\b(?:solu|domain|dom[ií]nio|field|campo)|\bintegral\b": ["TPZCompMesh"],
     r"\b(?:area|[áa]rea|volume|length|comprimento|measure|medida)\b.{0,40}\b(?:element|elemento)|\b(?:element|elemento)\w*\b.{0,40}\b(?:area|[áa]rea|volume)\b": ["TPZGeoEl"],
     # Conducao de calor estacionaria e o Poisson do NeoPZ (nao ha material termico)

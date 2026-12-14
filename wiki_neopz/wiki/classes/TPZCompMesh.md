@@ -128,4 +128,5 @@ Public methods (exact declarations from the header):
 - `template <class TVar> static void ConnectSolution(int64_t cindex, TPZCompMesh *cmesh, TPZFMatrix<TVar> &glob, TPZVec<TVar> &sol)`
 
 Does NOT exist (common mistakes):
+- Error of each element: size the element solution before the error loop, then read it by element index: `TPZManVector<REAL, 3> errors(3, 0.); cmesh->ExpandElementSolution(errors.size()); an.SetExact(exact, pOrder); an.PostProcessError(errors, true); TPZFMatrix<STATE> &elErr = cmesh->ElementSolution(); REAL l2OfEl = elErr(cel->Index(), 1);` (columns are the material's error norms; for Poisson [1] = L2). Do not call `cel->EvaluateError` yourself.
 - Integral of a post-processing variable over some materials: `const std::set<int> domain = {EDomain}; TPZVec<STATE> v = cmesh->Integrate("Solution", domain);` (one entry per component; `an.Integrate(...)` is the same). Per element: `cel->IntegrateSolution(cel->Material()->VariableIndex("Solution"))`. No hand-written quadrature loop is needed.

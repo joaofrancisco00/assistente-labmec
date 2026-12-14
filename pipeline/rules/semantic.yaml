@@ -89,11 +89,29 @@ rules:
   # SetDensity/SetGravity existem em outras classes, por isso a regra so
   # olha codigo que usa TPZElasticity2D/3D.
   # TPZMatPoisson tem coeficiente 1: o modelo inventa setters de condutividade.
+  # Em 3D (7 ids) a ordem e outra: TPZGenGrid3D::BuildBoundaryElements recebe
+  # zmin, xmin, ymin, xmax, ymax, zmax (conferido num programa). So acusa um
+  # id com nome de topo/base fora do 2o/7o lugar.
+  - nome: "CreateGeoMeshOnGrid 3D - boundary order zmin, xmin, ymin, xmax, ymax, zmax"
+    padrao: '\bCreateGeoMeshOnGrid\b'
+    requer: null
+    incompativel_com: '(?i)(?:=|\(|\bmat_?ids?)\s*\{\s*\w+\s*,\s*(?:(?:(?=\w*(?:top|zmax|topo|cima|superior|tampa))\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*(?=\w*(?:bottom|zmin|base|baixo|inferior|fundo|floor))\w+)|(?:\w+\s*,\s*(?:(?=\w*(?:top|zmax|topo|cima|superior|tampa))|(?=\w*(?:bottom|zmin|base|baixo|inferior|fundo|floor)))\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*(?:(?=\w*(?:top|zmax|topo|cima|superior|tampa))|(?=\w*(?:bottom|zmin|base|baixo|inferior|fundo|floor)))\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*(?:(?=\w*(?:top|zmax|topo|cima|superior|tampa))|(?=\w*(?:bottom|zmin|base|baixo|inferior|fundo|floor)))\w+\s*,\s*\w+\s*,\s*\w+)|(?:\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*(?:(?=\w*(?:top|zmax|topo|cima|superior|tampa))|(?=\w*(?:bottom|zmin|base|baixo|inferior|fundo|floor)))\w+\s*,\s*\w+))\s*\}'
+    aviso: "In 3D, TPZGeoMeshTools::CreateGeoMeshOnGrid assigns the 6 boundary ids in the order z = min (bottom), x = min, y = min, x = max, y = max, z = max (top): matIds = {domain, zmin, xmin, ymin, xmax, ymax, zmax}. A top/bottom id in another slot puts its condition on a side face. Reorder matIds (e.g. {EDomain, EBottom, ESide, ESide, ESide, ESide, ETop})."
+
+  # TPZMatPoisson::ContributeBC: o tipo 2 soma penalidade*val1*dphi e cai no
+  # "not implemented" (conferido no fonte); o Robin certo esta no TPZDarcyFlow
+  # (tipo 2: ek += val1(0,0) phi phi, ef += val2 phi), conferido num programa.
+  - nome: "TPZMatPoisson - BC type 2 (Robin) is not implemented"
+    padrao: '\bTPZMatPoisson\b'
+    requer: null
+    incompativel_com: '(?s)^(?!.*\bTPZDarcyFlow\b).*\bCreateBC\s*\(\s*[\w>-]+\s*,\s*[\w:]+\s*,\s*2\s*,'
+    aviso: "TPZMatPoisson has no Robin condition: its BC type 2 is not implemented (only 0 = Dirichlet and 1 = Neumann work). For k du/dn + alpha u = g use TPZDarcyFlow, the same H1 problem: auto *mat = new TPZDarcyFlow(EDomain, dim); mat->SetConstantPermeability(k); then CreateBC(mat, id, 2, val1, val2) with val1(0,0) = alpha and val2[0] = g (#include \"DarcyFlow/TPZDarcyFlow.h\")."
+
   - nome: "TPZMatPoisson - no conductivity setter"
     padrao: '\bTPZMatPoisson\b'
     requer: null
     incompativel_com: '(?:->|\.)\s*(?:SetParameters|SetConductivity|SetK|SetPermeability|SetDiffusion|SetDiffusivity)\s*\('
-    aviso: "TPZMatPoisson solves -div(grad u) = f with coefficient 1 and has no SetParameters, SetConductivity, SetK, SetPermeability or SetDiffusion. For a constant conductivity k divide the source and the Neumann fluxes by k (-k lap(u) = f is -lap(u) = f/k). SetScaleFactor multiplies both sides, so it is not a conductivity. For Darcy with a permeability use TPZDarcyFlow (SetConstantPermeability)."
+    aviso: "TPZMatPoisson solves -div(grad u) = f with coefficient 1 and has no SetParameters, SetConductivity, SetK, SetPermeability or SetDiffusion. For a conductivity/permeability k use TPZDarcyFlow (same H1 problem, -div(k grad u) = f): auto *mat = new TPZDarcyFlow(id, dim); mat->SetConstantPermeability(k); (#include \"DarcyFlow/TPZDarcyFlow.h\"). Or divide the source and the Neumann fluxes by k. SetScaleFactor multiplies both sides, so it is not a conductivity."
 
   - nome: "TPZElasticity - E, nu and body force in the constructor"
     padrao: '\bTPZElasticity(?:2D|3D)\b'
@@ -101,12 +119,20 @@ rules:
     incompativel_com: '(?:->|\.)\s*(?:SetYoungModulus|SetPoissonRatio|SetPoisson|SetThickness|SetYoung|SetE|SetNu|SetDensity|SetGravity)\s*\('
     aviso: "TPZElasticity2D/TPZElasticity3D have no SetYoungModulus, SetPoissonRatio, SetThickness, SetE, SetNu, SetDensity or SetGravity. Pass E, nu and the body force in the constructor: new TPZElasticity2D(id, E, nu, fx, fy, planeStress) (planeStress 1 = plane stress, 0 = plane strain; thickness is 1; self-weight is fy = -rho*g) or new TPZElasticity3D(id, E, nu, force) with TPZManVector<STATE, 3> force = {fx, fy, fz}."
 
+  # Mesmo sem "1D" na pergunta (ex.: -u'' = 1 em (0,1)), o codigo chama o
+  # grid com dim 1 e quebra so na execucao (ineditas2).
+  - nome: "CreateGeoMeshOnGrid with dim 1"
+    padrao: '\bCreateGeoMeshOnGrid\b'
+    requer: null
+    incompativel_com: '(?s)CreateGeoMeshOnGrid\s*\(\s*1\s*,|\bint\s+(\w+)\s*(?:\{\s*1\s*\}|=\s*1\s*;).*?CreateGeoMeshOnGrid\s*\(\s*\1\s*,'
+    aviso: "TPZGeoMeshTools::CreateGeoMeshOnGrid only supports 2D and 3D meshes and returns nullptr at runtime (Invalid dimension) when dim = 1. For a 1D mesh on [x0, x1] with n elements use TPZManVector<int, 3> matIds = {EDomain, EBCLeft, EBCRight}; TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMesh1D(x0, x1, n, matIds, true); then gmesh->SetDimension(1);"
+
   - nome: "Request for 1D - no CreateGeoMeshOnGrid"
     pergunta: '(?i)\b1\s*-?\s*d\b|one[- ]dimensional|unidimensional'
     padrao: null
     requer: null
     incompativel_com: '\bCreateGeoMeshOnGrid\b'
-    aviso: "TPZGeoMeshTools::CreateGeoMeshOnGrid only supports 2D and 3D meshes and aborts at runtime (DebugStop: Invalid dim) when dim = 1. For a 1D mesh, allocate nodes manually in TPZGeoMesh (NodeVec().AllocateNewElement() + Initialize) and create 1D elements with gmesh->CreateGeoElement(EOned, nodeIndices, matId, elIndex), plus EPoint boundary elements at the endpoints."
+    aviso: "TPZGeoMeshTools::CreateGeoMeshOnGrid only supports 2D and 3D meshes and returns nullptr at runtime (Invalid dimension) when dim = 1. For a 1D mesh on [x0, x1] with n elements use TPZManVector<int, 3> matIds = {EDomain, EBCLeft, EBCRight}; TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMesh1D(x0, x1, n, matIds, true); then gmesh->SetDimension(1);"
 
   - nome: "Duplicate Boundary Material ID in CreateBC"
     padrao: '\bCreateBC\b'
