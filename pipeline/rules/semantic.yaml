@@ -88,6 +88,13 @@ rules:
   # bibliotecas): E, nu e a forca de corpo so entram pelo construtor.
   # SetDensity/SetGravity existem em outras classes, por isso a regra so
   # olha codigo que usa TPZElasticity2D/3D.
+  # TPZMatPoisson tem coeficiente 1: o modelo inventa setters de condutividade.
+  - nome: "TPZMatPoisson - no conductivity setter"
+    padrao: '\bTPZMatPoisson\b'
+    requer: null
+    incompativel_com: '(?:->|\.)\s*(?:SetParameters|SetConductivity|SetK|SetPermeability|SetDiffusion|SetDiffusivity)\s*\('
+    aviso: "TPZMatPoisson solves -div(grad u) = f with coefficient 1 and has no SetParameters, SetConductivity, SetK, SetPermeability or SetDiffusion. For a constant conductivity k divide the source and the Neumann fluxes by k (-k lap(u) = f is -lap(u) = f/k). SetScaleFactor multiplies both sides, so it is not a conductivity. For Darcy with a permeability use TPZDarcyFlow (SetConstantPermeability)."
+
   - nome: "TPZElasticity - E, nu and body force in the constructor"
     padrao: '\bTPZElasticity(?:2D|3D)\b'
     requer: null

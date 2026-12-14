@@ -84,6 +84,14 @@ class TestCorrigirNamespaces(unittest.TestCase):
         self.assertIn("a TPZGeoQuad, veja", corrigido)
         self.assertEqual(correcoes, ["TPZGeoQuad → pzgeom::TPZGeoQuad"])
 
+    def test_nome_do_header_nao_e_qualificado(self):
+        codigo = ('```cpp\n#include "TPZGeoQuad.h"\n#include <TPZGeoQuad.h>\n'
+                  'auto *q = new TPZGeoQuad(1);\n```\n')
+        corrigido, _ = _corrigir_namespaces_automaticamente(codigo, self.INDICE)
+        self.assertIn('#include "TPZGeoQuad.h"', corrigido)
+        self.assertIn('#include <TPZGeoQuad.h>', corrigido)
+        self.assertIn("new pzgeom::TPZGeoQuad(1)", corrigido)
+
     def test_codigo_ja_qualificado_nao_muda(self):
         codigo = "```cpp\npzgeom::TPZGeoQuad *q = nullptr;\n```\n"
         corrigido, correcoes = _corrigir_namespaces_automaticamente(

@@ -80,10 +80,17 @@ def _corrigir_namespaces_automaticamente(codigo: str, namespace_index: dict) -> 
         bloco = m.group(0)
         if m.group(1) is None:   # ```cmake/```bash/...: não é C++
             return bloco
-        for classe, ns in faltando.items():
-            bloco = re.sub(r'(?<![\w:])' + re.escape(classe) + r'\b',
-                           f'{ns}::{classe}', bloco)
-        return bloco
+        # Nao mexe no nome do header: '#include "TPZGeoLinear.h"' virava
+        # '"pzgeom::TPZGeoLinear.h"', e o retry repetia o mesmo erro.
+        linhas = bloco.split("\n")
+        for i, linha in enumerate(linhas):
+            if re.match(r'\s*#\s*include\b', linha):
+                continue
+            for classe, ns in faltando.items():
+                linha = re.sub(r'(?<![\w:])' + re.escape(classe) + r'\b',
+                               f'{ns}::{classe}', linha)
+            linhas[i] = linha
+        return "\n".join(linhas)
 
     corrigido = _BLOCO_CODIGO_RE.sub(_corrigir_bloco, codigo)
     correcoes = [f"{c} → {ns}::{c}" for c, ns in faltando.items()]
@@ -180,6 +187,16 @@ def _primeiro_bloco_cpp(linhas: list):
     return None
 
 
+# Headers do NeoPZ antigo que o modelo ainda escreve; o nome mudou (nao e so
+# maiuscula/minuscula, por isso a busca por nome em minusculas nao os acha).
+_HEADERS_ANTIGOS = {
+    "pzanalysis.h": "TPZAnalysis.h",
+    "pzstrmatrix.h": "TPZStructMatrix.h",
+    "pzbndcond.h": "TPZBndCond.h",
+    "pzmaterial.h": "TPZMaterial.h",
+}
+
+
 def _corrigir_includes_automaticamente(
     codigo: str,
     class_header_index: dict,
@@ -202,6 +219,12 @@ def _corrigir_includes_automaticamente(
             nome = Path(caminho_inc).name
             if header_parceiro(caminho_inc):
                 continue
+            if nome not in headers_whitelist and nome.lower() in _HEADERS_ANTIGOS:
+                atual = _HEADERS_ANTIGOS[nome.lower()]
+                if atual in headers_whitelist:
+                    linhas[i] = linha[:m.start(2)] + atual + linha[m.end(2):]
+                    correcoes.append(f'#include "{caminho_inc}" → "{atual}"')
+                    continue
             if nome in headers_whitelist or nome.lower() not in por_lower:
                 continue
             if nome.lower() in INCLUDES_LIXO_CONHECIDOS:

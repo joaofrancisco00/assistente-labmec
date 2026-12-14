@@ -103,6 +103,12 @@ class TestValidacao(unittest.TestCase):
         codigo = '#include "gmsh.h"\n#include "TPZGmshAPI.h"'
         self.assertIn("TPZGmshAPI.h", _validar_includes(codigo, self.WL))
 
+    def test_header_antigo_do_neopz_vira_o_atual(self):
+        wl = {"TPZAnalysis.h", "TPZStructMatrix.h", "pzgmesh.h"}
+        codigo = '#include "pzanalysis.h"\n#include "pzstrmatrix.h"\n#include "pzgmesh.h"'
+        novo, _ = _corrigir_includes_automaticamente(codigo, {}, {}, wl)
+        self.assertEqual(novo, '#include "TPZAnalysis.h"\n#include "TPZStructMatrix.h"\n#include "pzgmesh.h"')
+
     def test_corretor_de_includes_nao_mexe_em_header_parceiro(self):
         codigo = '#include "gmsh.h"\n#include <nlohmann/json.hpp>\n#include "Pzgmesh.h"'
         novo, correcoes = _corrigir_includes_automaticamente(codigo, {}, {}, self.WL)
@@ -358,6 +364,15 @@ class TestRegrasSemanticas(unittest.TestCase):
         self.assertFalse(any(aviso in a for a in validar_semantica(certo)))
         self.assertFalse(any(aviso in a for a in validar_semantica(misto)))
 
+    def test_poisson_sem_setter_de_condutividade(self):
+        aviso = "has no SetParameters"
+        errado = "auto *mat = new TPZMatPoisson<STATE>(1, 2);\nmat->SetParameters(k, 0.);"
+        certo = "auto *mat = new TPZMatPoisson<STATE>(1, 2);\nmat->SetScaleFactor(1.);"
+        darcy = "auto *mat = new TPZDarcyFlow(1, 2);\nmat->SetConstantPermeability(k);"
+        self.assertTrue(any(aviso in a for a in validar_semantica(errado)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(certo)))
+        self.assertFalse(any(aviso in a for a in validar_semantica(darcy)))
+
     def test_setters_inventados_da_elasticidade(self):
         aviso = "no SetYoungModulus"
         errado = ("auto *mat = new TPZElasticity2D(EDomain);\n"
@@ -561,6 +576,24 @@ class TestCompilacaoEExecucaoReais(unittest.TestCase):
             self.assertEqual(subprocess.run([str(exe)]).returncode, 0)
 
 
+class TestExpansaoDominio(unittest.TestCase):
+    def test_calor_puxa_o_poisson(self):
+        from pipeline.retrieval import _classes_por_intencao, _expandir_consulta_dominio
+        self.assertIn("TPZMatPoisson", _classes_por_intencao("temperatura numa placa aquecida"))
+        self.assertIn("Poisson", _expandir_consulta_dominio("a heated plate"))
+        # nome de arquivo nao e pedido de calor
+        self.assertEqual(_expandir_consulta_dominio("grava heat.0.vtk"), "grava heat.0.vtk")
+
+    def test_intencoes_das_perguntas_pequenas(self):
+        from pipeline.retrieval import _classes_por_intencao as c
+        self.assertIn("TPZElasticity2D", c("simulate a cantilever beam"))
+        self.assertNotIn("TPZMatPoisson", c("E = 200 GPa and Poisson ratio 0.3"))
+        self.assertIn("TPZMatPoisson", c("write a Poisson program"))
+        self.assertIn("TPZGeoEl", c("print the area of each element"))
+        self.assertIn("TPZCompMesh", c("integrate the solution over the domain"))
+        self.assertIn("TPZSkylineStructMatrix", c("assemble with several threads"))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -584,3 +617,4 @@ class TestConjuntosSeparados(unittest.TestCase):
                     self.assertTrue(caso["checks"])
         self.assertEqual(len(nomes), len(set(nomes)))
         self.assertEqual(len(perguntas), len(set(perguntas)))
+

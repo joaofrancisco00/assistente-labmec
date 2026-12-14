@@ -144,7 +144,7 @@ MAPA_INTENCAO_CLASSE = {
     ],
     r"refine|refinement|refin": ["TPZCheckGeom", "TPZGenSpecialGrid", "TPZGeoEl"],
     r"condens|schur":           ["TPZCompMeshTools", "TPZCondensedCompEl", "TPZMatRed"],
-    r"elastic|elasticity|elast": ["TPZElasticity2D", "TPZElasticity3D"],
+    r"elastic|elasticity|elast|cantilever|\bbeam\b|\bviga\b|engastad|young'?s?\s+modul|m[oó]dulo\s+de\s+young|poisson'?s?\s+ratio|coeficiente\s+de\s+poisson|plane\s+stress|plane\s+strain": ["TPZElasticity2D", "TPZElasticity3D"],
     r"neumann":                 ["TPZMatLoadCasesBC"],
     r"gmsh|\.msh\b":            ["TPZGmshReader"],
     r"gengrid|structured grid": ["TPZGenGrid2D"],
@@ -156,7 +156,12 @@ MAPA_INTENCAO_CLASSE = {
     r"adds?\b.*\bnodes?\b|create.*node|manual.*mesh|mesh.*manual": [
         "TPZGeoMesh", "TPZGeoNode", "TPZManVector",
     ],
-    r"poisson|laplac": ["TPZMatPoisson", "TPZGeoMeshTools"],
+    r"(?<!de )poisson(?!'?s?\s+ratio)|laplac": ["TPZMatPoisson", "TPZGeoMeshTools"],
+    r"thread|paralel|parallel|multithread": ["TPZSkylineStructMatrix"],
+    r"\bintegra\w*\b.{0,40}\b(?:solu|domain|dom[ií]nio|field|campo)|\bintegral\b": ["TPZCompMesh"],
+    r"\b(?:area|[áa]rea|volume|length|comprimento|measure|medida)\b.{0,40}\b(?:element|elemento)|\b(?:element|elemento)\w*\b.{0,40}\b(?:area|[áa]rea|volume)\b": ["TPZGeoEl"],
+    # Conducao de calor estacionaria e o Poisson do NeoPZ (nao ha material termico)
+    r"\bheat\b(?!\.)|heated|temperatur|thermal|t[eé]rmic|calor|aquecid": ["TPZMatPoisson", "TPZGeoMeshTools"],
     r"h\(?curl\)?|curl": ["TPZCompElHCurl", "TPZHCurlProjection", "TPZCompMesh"],
     r"l2.*error|exact.*sol|evaluate.*error|postprocesserror|erro.*l2|solu[çc][ãa]o.*exata": [
         "TPZLinearAnalysis", "TPZAnalysis", "TPZMatErrorSingleSpace", "TPZMatPoisson",
@@ -207,6 +212,14 @@ MAPA_INTENCAO_CLASSE = {
     r"tpzfnmatrix|tpzmanvector|tpzlogger|\bpz_log\b|log4cxx|logpz_|tpzsimpletimer|\btimer\b|cron[ôo]metro": [
         "TPZFNMatrix", "TPZLogger", "TPZSimpleTimer",
     ],
+}
+
+# Problema fisico descrito sem o nome da equacao: a busca (embedding e rerank)
+# nao liga "placa aquecida" a "Poisson" e descarta todas as receitas. A
+# expansao entra so na consulta de busca, nunca no prompt.
+EXPANSAO_CONSULTA_DOMINIO = {
+    r"\bheat\b(?!\.)|heated|temperatur|thermal|t[eé]rmic|calor|aquecid":
+        "steady heat conduction is the Poisson equation: complete Poisson program with TPZMatPoisson on a CreateGeoMeshOnGrid mesh",
 }
 
 HEADERS_SISTEMA = {"math.h", "stdio.h", "stdlib.h", "string.h", "assert.h",

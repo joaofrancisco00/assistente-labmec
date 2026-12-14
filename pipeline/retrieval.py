@@ -2,6 +2,7 @@ import re
 from pathlib import Path
 
 from .config import (
+    EXPANSAO_CONSULTA_DOMINIO,
     MAPA_INTENCAO_CLASSE,
     K_HEADERS,
     K_EXAMPLES,
@@ -289,6 +290,12 @@ def _ordenar_classes_consulta(pergunta: str, classes_citadas: set) -> list:
     ordem += sorted(classes_citadas - set(ordem))
     return ordem
 
+def _expandir_consulta_dominio(pergunta: str) -> str:
+    extras = [txt for padrao, txt in EXPANSAO_CONSULTA_DOMINIO.items()
+              if re.search(padrao, pergunta, re.I) and txt not in pergunta]
+    return f"{pergunta} ({'; '.join(extras)})" if extras else pergunta
+
+
 def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
                         explicativa: bool = None, cortes: bool = True) -> tuple:
     """`cortes=False` desliga os cortes de score do rerank (só o K fica): os
@@ -296,6 +303,7 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
     português, descartam quase tudo (ver pipeline/traducao.py)."""
     min_h, min_e, min_w = ((RERANK_MIN_HEADERS, RERANK_MIN_EXAMPLES, RERANK_MIN_WIKI)
                            if cortes else (None, None, None))
+    pergunta = _expandir_consulta_dominio(pergunta)
     classes_citadas = find_tpz_classes_in_code(pergunta)
     classes_citadas |= _classes_por_intencao(pergunta)
     classes_ordenadas = _ordenar_classes_consulta(pergunta, classes_citadas)
