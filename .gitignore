@@ -27,3 +27,6 @@ reference_solutions/build_develop/
 
 teste_prosa.py
 .env
+
+# Fila de revisao gerada do uso real (perguntas de usuarios): fica local
+evals/curadoria/fila_revisao/

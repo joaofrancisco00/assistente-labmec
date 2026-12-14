@@ -185,6 +185,29 @@ verdade. Para começar do zero, apague esse arquivo. O cache é **só para
 desenvolvimento**: não ligue no `app.py`, ou os alunos receberiam sempre a
 mesma resposta (inclusive uma ruim) para a mesma pergunta.
 
+### Fila de revisão a partir do uso real
+
+No app, cada 👍/👎 vai para `logs/feedback.jsonl` com o id da resposta. Depois de
+um 👎, a caixa "Send comment" grava um comentário curto opcional junto com o voto.
+A fila junta isso com `logs/interacoes.jsonl`:
+
+```bash
+uv run evals/fila_revisao.py montar            # gera evals/curadoria/fila_revisao/index.html
+uv run evals/fila_revisao.py decidir <id> aprovar   # ou --arquivo decisoes.json exportado da página
+uv run evals/fila_revisao.py promover <id>      # rascunho de receita (compila e roda) ou de caso de teste
+```
+
+- **Candidato a receita:** resposta que compilou, executou e recebeu 👍.
+- **Candidato a teste ou regra:** 👎 com comentário.
+
+O texto sai sem caminhos locais e sem e-mails, e perguntas repetidas são
+agrupadas. A pasta `fila_revisao/` não vai para o git.
+
+Para promover um item, ele precisa ter sido aprovado por uma pessoa. O rascunho
+de receita fica em `reference_solutions/rascunho_*/`, e o `.md` dele fica em
+`fila_revisao/rascunhos/`. Nada é escrito na wiki: mover o rascunho para lá é
+trabalho manual de curadoria.
+
 ## Compilando as receitas (verificação)
 
 ```bash

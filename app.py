@@ -12,8 +12,6 @@ Notas de operação:
   - Sem autenticação — pensado para a rede interna do laboratório.
   - Cada interação vai para logs/interacoes.jsonl (mesmo log do CLI).
 """
-import datetime
-import json
 import queue
 import threading
 from pathlib import Path
@@ -28,6 +26,7 @@ from pipeline import (
     obter_llm,
     _registrar_interacao,
 )
+from pipeline.feedback import registrar_comentario, registrar_voto, texto_do_like
 from pipeline.config import NVIDIA_MODEL_PRECISO
 from pipeline.agent import gerar_codigo_agente
 
@@ -152,31 +151,32 @@ def _rodape(resultado: dict) -> str:
 
 # ── Feedback 👍/👎 ─────────────────────────────────────────────────────────────
 
-FEEDBACK_FILE = Path("./logs/feedback.jsonl")
-
-
 def _registrar_feedback(data: gr.LikeData):
     """
     Voto do usuário numa resposta → logs/feedback.jsonl. É o sinal que
     nenhuma whitelist captura: resposta '✅ validada' porém errada na física
-    aparece aqui como 👎. A correlação com logs/interacoes.jsonl é feita
-    offline pelo conteúdo da resposta.
+    aparece aqui como 👎. Devolve o id da resposta votada com 👎 (ou "" num
+    👍) para o campo de comentário saber a que resposta se refere.
     """
     try:
-        FEEDBACK_FILE.parent.mkdir(parents=True, exist_ok=True)
-        conteudo = data.value
-        if isinstance(conteudo, dict):  # formatos novos do Gradio
-            conteudo = conteudo.get("value", str(conteudo))
-        registro = {
-            "quando":   datetime.datetime.now().isoformat(timespec="seconds"),
-            "gostou":   bool(data.liked),
-            "resposta": str(conteudo)[:4000],
-        }
-        with FEEDBACK_FILE.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(registro, ensure_ascii=False) + "\n")
+        rid = registrar_voto(bool(data.liked), texto_do_like(data.value))
         print(f"  {'👍' if data.liked else '👎'} feedback registrado")
+        return "" if data.liked else rid
     except Exception as e:
         print(f"  (feedback falhou: {e})")
+        return ""
+
+
+def _registrar_comentario(rid, comentario):
+    if not rid:
+        return gr.update(), "_Click 👎 on an answer first; the comment goes with that vote._"
+    try:
+        if registrar_comentario(rid, comentario):
+            return gr.update(value=""), "_Thanks, the comment was saved with your 👎._"
+        return gr.update(), "_The comment is empty._"
+    except Exception as e:
+        print(f"  (comentário falhou: {e})")
+        return gr.update(), "_The comment could not be saved._"
 
 
 # ── Função de chat (generator: streaming na interface) ─────────────────────────
@@ -311,9 +311,20 @@ demo = gr.ChatInterface(
 
 # Habilita os botões 👍/👎 nas respostas. Protegido: se a API mudar numa
 # versão futura, o app sobe sem feedback em vez de quebrar.
+# Depois de um 👎, um comentário curto opcional vai junto no feedback.jsonl.
 try:
     with demo:
-        demo.chatbot.like(_registrar_feedback)
+        _ultimo_dislike = gr.State("")
+        demo.chatbot.like(_registrar_feedback, None, _ultimo_dislike)
+        with gr.Row():
+            _comentario = gr.Textbox(
+                placeholder="Optional: after a 👎, say briefly what was wrong (e.g. 'method X does not exist')",
+                show_label=False, max_lines=2, scale=6,
+            )
+            _enviar = gr.Button("Send comment", scale=1)
+        _aviso_comentario = gr.Markdown("")
+        _enviar.click(_registrar_comentario, [_ultimo_dislike, _comentario],
+                      [_comentario, _aviso_comentario])
 except Exception as _e:
     print(f"⚠️  Botões de feedback indisponíveis nesta versão do Gradio: {_e}")
 
