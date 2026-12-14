@@ -206,6 +206,31 @@ _NOTAS_CARDS = {
     "TPZKrylovEigenSolver": [
         "Arnoldi (Krylov) eigensolver for large sparse problems (`#include \"TPZKrylovEigenSolver.h\"`): it only needs products with the matrix, so sparse or skyline structural matrices are fine. `TPZKrylovEigenSolver<STATE> solver; solver.SetNEigenpairs(nev); solver.SetKrylovDim(10 * nev); solver.SetAsGeneralised(false);` then `an.SetSolver(solver);`. For eigenvalues near a target use shift-and-invert: `TPZSTShiftAndInvert<STATE> st; st.SetShift(target); solver.SetSpectralTransform(st);` (`TPZSpectralTransform.h`).",
     ],
+    "TPZVec": [
+        "Base of `TPZManVector` and `TPZStack` (`#include \"pzvec.h\"`). Size: `v.NElements()` or `v.size()`. Element access `v[i]` (no `at`). Range-for works: `for (REAL x : v)`. Grow/shrink: `v.Resize(n)`, `v.Resize(n, value)` or `v.resize(n)` (lower-case `resize` takes ONE argument only). Fill: `v.Fill(value)`. It also has `push_back`, `clear` and `insert(iterator, value)`. `assign`, `emplace_back`, `erase`, `empty`, `data`, `at`, `reserve` do NOT exist.",
+        "Use `TPZVec<T> &` for function parameters and `TPZManVector<T, N>` for local storage (`TPZManVector<REAL, 3> x(3, 0.);`). `TPZStack<T>` adds `Push(obj)`, `Pop()` and `Peek()` (`#include \"pzstack.h\"`).",
+    ],
+    "TPZAdmChunkVector": [
+        "Container returned by `gmesh->ElementVec()` (`TPZGeoEl *`), `gmesh->NodeVec()` (`TPZGeoNode`), `cmesh->ElementVec()` (`TPZCompEl *`) and `cmesh->ConnectVec()` (`TPZConnect`). Size: `.NElements()` (there is NO `size()`, `push_back`, `GetElementVector` or `begin()+i` arithmetic on indices). Access by index `vec[i]`; range-for works: `for (TPZGeoEl *gel : gmesh->ElementVec()) { if (!gel) continue; ... }`.",
+        "Element slots can be empty (deleted or refined elements leave a free slot), so ALWAYS test `if (!gel) continue;` / `if (!cel) continue;` in the loop. New nodes: `int64_t id = gmesh->NodeVec().AllocateNewElement(); gmesh->NodeVec()[id].Initialize(coord, *gmesh);`.",
+    ],
+    "TPZFMatrix": [
+        "Dense matrix (`#include \"pzfmatrix.h\"`), also the type of solution and load vectors (`TPZFMatrix<STATE> &sol = an.Solution();` is an `neq x 1` matrix). Sizes: `M.Rows()`, `M.Cols()` (no `rows()`, `cols()`, `size()`). Entries: `M(i, j)` (or `M(i)` for column 0), `M.GetVal(i, j)`, `M.PutVal(i, j, v)`. Constructor `TPZFMatrix<STATE> M(rows, cols, initial);`.",
+        "`M.Resize(r, c)` keeps the old values, `M.Redim(r, c)` resets everything to zero, `M.Zero()` zeroes. Product `A.Multiply(B, C);` writes `C = A*B` (C is resized); transpose `A.Transpose(&At);` (pointer argument). Print with `M.Print(\"name\", std::cout);`.",
+    ],
+    "TPZFNMatrix": [
+        "`TPZFMatrix` with N entries of stack storage (`#include \"pzfmatrix.h\"`). The template order is `TPZFNMatrix<N, TVar>`: the storage size comes FIRST (`TPZFNMatrix<9, STATE> K(3, 3, 0.);`, TVar defaults to REAL). It grows to the heap if needed and has the same interface as `TPZFMatrix` (`Rows()`, `Cols()`, `M(i, j)`, `Zero()`).",
+    ],
+    "TPZCompEl": [
+        "Loop over computational elements: `for (TPZCompEl *cel : cmesh->ElementVec()) { if (!cel) continue; TPZGeoEl *gel = cel->Reference(); ... }`. Useful members: `cel->Index()`, `cel->Dimension()`, `cel->Material()` (pointer, `->Id()`), `cel->NConnects()`, `cel->Connect(i)` (`TPZConnect &`), `cel->ConnectIndex(i)` (index into `cmesh->ConnectVec()`).",
+        "Value at a point of the element: `TPZManVector<REAL, 3> qsi(dim, 0.); TPZManVector<STATE, 1> u(1); cel->Solution(qsi, mat->VariableIndex(\"Solution\"), u);` (qsi are parametric coordinates of the element, e.g. from `gmesh->FindElement`; signature `Solution(TPZVec<REAL> &qsi, int var, TPZVec<STATE> &sol)`). Changing the polynomial order (`PRefine`) is NOT on `TPZCompEl`: cast to `TPZInterpolatedElement`.",
+    ],
+    "TPZInterpolatedElement": [
+        "H1 computational element (`#include \"pzintel.h\"`). p-refinement of one element: `auto *intel = dynamic_cast<TPZInterpolatedElement *>(cel); if (intel) intel->PRefine(newOrder);` and, after the loop, `cmesh->ExpandSolution();` before assembling again (the number of equations grows). Current order: `intel->GetPreferredOrder()`. The neighbours' shared sides get the compatible order automatically.",
+    ],
+    "TPZConnect": [
+        "A connect is a group of shape functions (`#include \"pzconnect.h\"`): `TPZConnect &c = cel->Connect(i);` (same object as `cmesh->ConnectVec()[cel->ConnectIndex(i)]`). `c.SequenceNumber()` (block in the global system), `c.Order()`, `c.NShape()`, `c.NState()` (returns `unsigned char`: print it as `int(c.NState())`), `c.NDof()` (= NShape * NState), `c.IsCondensed()`, `c.HasDependency()` (hanging side constraint). Number of equations of the mesh: `cmesh->NEquations()`.",
+    ],
     "TPZSSpStructMatrix": [
         "Symmetric sparse structural matrix (`#include \"TPZSSpStructMatrix.h\"`): its matrix is solved by MKL Pardiso, so it only runs when NeoPZ was built with MKL. For code that runs with or without MKL, guard both the include and the declaration and fall back to skyline: `#ifdef PZ_USING_MKL` / `#include \"TPZSSpStructMatrix.h\"` / `#else` / `#include \"pzskylstrmatrix.h\"` / `#endif`, then `#ifdef PZ_USING_MKL TPZSSpStructMatrix<STATE> strmat(cmesh); #else TPZSkylineStructMatrix<STATE> strmat(cmesh); #endif an.SetStructuralMatrix(strmat);` with `solver.SetDirect(ECholesky)` (or `ELDLt`) in both branches.",
     ],
@@ -278,7 +303,16 @@ def _include_curto(header_rel: str) -> str:
     return Path(header_rel).name
 
 
+# Classes com o nome declarado em mais de um header (collisions.json): o
+# header da definicao real, conferido no fonte.
+_HEADER_PREFERIDO = {
+    "TPZCompEl": "Mesh/pzcompel.h",
+}
+
+
 def _resolver_header(nome: str, index: dict, collisions: dict):
+    if nome in _HEADER_PREFERIDO:
+        return _HEADER_PREFERIDO[nome]
     header_rel = index.get(nome)
     if header_rel is not None:
         return header_rel

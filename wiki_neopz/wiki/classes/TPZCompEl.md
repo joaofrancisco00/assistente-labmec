@@ -1,0 +1,99 @@
+# TPZCompEl — API card
+
+Generated from `Mesh/pzcompel.h` — do not edit by hand.
+
+Include: `"pzcompel.h"` (in C++ code: `#include "pzcompel.h"`)
+
+Public methods (exact declarations from the header):
+- `static int StaticClassId()`
+- `virtual int ClassId() const override`
+- `TPZCompEl()`
+- `virtual ~TPZCompEl()`
+- `virtual TPZCompEl *Clone(TPZCompMesh &mesh) const = 0`
+- `virtual TPZCompEl *ClonePatchEl(TPZCompMesh &mesh, std::map<int64_t,int64_t> & gl2lcConMap, std::map<int64_t,int64_t> & gl2lcElMap) const = 0`
+- `TPZCompEl(TPZCompMesh &mesh, const TPZCompEl &copy)`
+- `TPZCompEl(TPZCompMesh &mesh, const TPZCompEl &copy, std::map<int64_t,int64_t> &gl2lcElMap)`
+- `TPZCompEl(TPZCompMesh &mesh, TPZGeoEl *gel)`
+- `static void SetgOrder( int order )`
+- `static int GetgOrder()`
+- `virtual void SetCreateFunctions(TPZCompMesh *mesh)`
+- `virtual REAL VolumeOfEl()`
+- `virtual void LoadElementReference()`
+- `virtual REAL CompareElement(int var, char *matname)`
+- `virtual MElementType Type()`
+- `virtual int IsInterface()`
+- `TPZGeoEl *Reference() const`
+- `int64_t ReferenceIndex()`
+- `void SetReference(int64_t referenceindex)`
+- `virtual bool NeedsComputing(const std::set<int> &materialids)`
+- `virtual int NConnects() const = 0`
+- `virtual int NEquations()`
+- `int64_t Index() const`
+- `void SetIndex(int64_t index)`
+- `virtual int64_t ConnectIndex(int i) const = 0`
+- `virtual TPZConnect &Connect(int i) const`
+- `virtual int Dimension() const = 0`
+- `virtual TPZMaterial * Material() const`
+- `TPZGeoEl * GetRefElPatch()`
+- `virtual void LoadSolution()`
+- `void SetMesh(TPZCompMesh *mesh)`
+- `TPZCompMesh *Mesh() const`
+- `virtual void Print(std::ostream &out = std::cout) const`
+- `virtual void ShortPrint(std::ostream &out = std::cout) const`
+- `virtual void PrintSolution(TPZVec<REAL> &point, const char *VarName,std::ostream &out)`
+- `virtual void PrintCoordinate(TPZVec<REAL> &point,int CoordinateIndex,std::ostream &out)`
+- `virtual void PrintTitle(const char *VarName,std::ostream &out)`
+- `static void SetOrthogonalFunction(void (*orthogonal)(REAL x,int num,TPZFMatrix<REAL> & phi, TPZFMatrix<REAL> & dphi))`
+- `virtual void Assemble()`
+- `virtual void InitializeElementMatrix(TPZElementMatrix &ek, TPZElementMatrix &ef)`
+- `virtual void InitializeElementMatrix(TPZElementMatrix &ef)`
+- `virtual void CalcStiff(TPZElementMatrixT<STATE> &ek,TPZElementMatrixT<STATE> &ef)`
+- `virtual void CalcStiff(TPZElementMatrixT<CSTATE> &ek,TPZElementMatrixT<CSTATE> &ef)`
+- `virtual bool HasMaterial(const std::set<int> &materialids) const`
+- `virtual void CalcResidual(TPZElementMatrixT<STATE> &ef)`
+- `virtual void CalcResidual(TPZElementMatrixT<CSTATE> &ef)`
+- `static void Chebyshev(REAL x,int num,TPZFMatrix<REAL> &phi,TPZFMatrix<REAL> &dphi)`
+- `virtual void Divide(int64_t index, TPZVec<int64_t> &subindex, int interpolate = 0)`
+- `virtual void EvaluateError(TPZVec<REAL> &errors, bool store_error)`
+- `virtual void ComputeError(int errorid, TPZVec<REAL> &error)`
+- `virtual void GetCompElList(TPZStack<TPZCompEl*>& stck)`
+- `virtual void CreateGraphicalElement(TPZGraphMesh & graphmesh, int dimension)`
+- `virtual void Integrate(int variable, TPZVec<STATE> & value)`
+- `virtual void GetMemoryIndices(TPZVec<int64_t> &indices) const`
+- `virtual void SetMemoryIndices(TPZVec<int64_t> &indices)`
+- `virtual void PrepareIntPtIndices()`
+- `virtual void ForcePrepareIntPtIndices()`
+- `virtual void SetFreeIntPtIndices()`
+- `virtual int NumberOfCompElementsInsideThisCompEl()`
+- `virtual void TransferMultiphysicsElementSolution()`
+- `virtual void SetMultiphysicsElementSolution()`
+- `virtual void AddShapeRestraint(TPZOneShapeRestraint restraint)`
+- `virtual std::list<TPZOneShapeRestraint> GetShapeRestraints() const`
+- `virtual void ResetShapeRestraints()`
+- `virtual void Solution(TPZVec<REAL> &qsi,int var,TPZVec<STATE> &sol)`
+- `virtual void Solution(TPZVec<REAL> &qsi,int var,TPZVec<CSTATE> &sol)`
+- `virtual TPZVec<STATE> IntegrateSolution(int var) const`
+- `virtual TPZVec<STATE> IntegrateSolution(const std::string &varname, const std::set<int> &matids)`
+- `virtual void BuildCornerConnectList(std::set<int64_t> &connectindexes) const = 0`
+- `virtual void BuildConnectList(std::set<int64_t> &indepconnectlist, std::set<int64_t> &depconnectlist)`
+- `virtual void BuildConnectList(TPZStack<int64_t> &connectlist) const`
+- `virtual void BuildConnectList(std::set<int64_t> &connectlist)`
+- `virtual int HasDependency()`
+- `virtual int PressureConnectIndex() const`
+- `virtual void ReduceInternalNodes()`
+- `virtual void SetConnectIndex(int inode, int64_t index) = 0`
+- `virtual void CalcBlockDiagonal(TPZStack<int64_t> &connectlist, TPZBlockDiagonal<STATE> & block)`
+- `virtual void CalcBlockDiagonal(TPZStack<int64_t> &connectlist, TPZBlockDiagonal<CSTATE> & block)`
+- `REAL MaximumRadiusOfEl()`
+- `REAL LesserEdgeOfEl()`
+- `void Write(TPZStream &buf, int withclassid) const override`
+- `void Read(TPZStream &buf, void *context) override`
+- `virtual void InitializeIntegrationRule()`
+- `virtual int ComputeIntegrationOrder() const`
+- `virtual void SetIntegrationRule(TPZIntPoints *intrule)`
+- `virtual void SetIntegrationRule(int order)`
+- `virtual const TPZIntPoints &GetIntegrationRule() const`
+
+Does NOT exist (common mistakes):
+- Loop over computational elements: `for (TPZCompEl *cel : cmesh->ElementVec()) { if (!cel) continue; TPZGeoEl *gel = cel->Reference(); ... }`. Useful members: `cel->Index()`, `cel->Dimension()`, `cel->Material()` (pointer, `->Id()`), `cel->NConnects()`, `cel->Connect(i)` (`TPZConnect &`), `cel->ConnectIndex(i)` (index into `cmesh->ConnectVec()`).
+- Value at a point of the element: `TPZManVector<REAL, 3> qsi(dim, 0.); TPZManVector<STATE, 1> u(1); cel->Solution(qsi, mat->VariableIndex("Solution"), u);` (qsi are parametric coordinates of the element, e.g. from `gmesh->FindElement`; signature `Solution(TPZVec<REAL> &qsi, int var, TPZVec<STATE> &sol)`). Changing the polynomial order (`PRefine`) is NOT on `TPZCompEl`: cast to `TPZInterpolatedElement`.

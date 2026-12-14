@@ -1,0 +1,111 @@
+# TPZFMatrix — API card
+
+Generated from `Matrix/pzfmatrix.h` — do not edit by hand.
+
+Include: `"pzfmatrix.h"` (in C++ code: `#include "pzfmatrix.h"`)
+
+Public methods (exact declarations from the header):
+- `TPZFMatrix() : TPZRegisterClassId(&TPZFMatrix<TVar>::ClassId), TPZMatrix<TVar>( 0, 0 ), fElem(0),fGiven(0),fSize(0)`
+- `TPZFMatrix(const int64_t rows ,const int64_t columns, TVar* buf,const int64_t size)`
+- `TPZFMatrix(const int64_t rows ,const int64_t columns,const TVar & val )`
+- `explicit inline TPZFMatrix(const int64_t rows ,const int64_t columns = 1) : TPZRegisterClassId(&TPZFMatrix<TVar>::ClassId), TPZMatrix<TVar>(rows,columns), fElem(0),fGiven(0),fSize(0)`
+- `TPZFMatrix(TPZVerySparseMatrix<TVar> const & A)`
+- `TPZFMatrix(const TPZFMatrix<TVar> & refmat)`
+- `TPZFMatrix(TPZFMatrix<TVar> && refmat)`
+- `TPZFMatrix&operator= (const TPZFMatrix<TVar> &A )`
+- `TPZFMatrix&operator= (TPZFMatrix<TVar> &&A )`
+- `inline TPZFMatrix<TVar>*NewMatrix() const override`
+- `CLONEDEF(TPZFMatrix<TVar>) TPZFMatrix(const TPZMatrix<TVar> & refmat)`
+- `inline TPZFMatrix(const std::initializer_list<TVar>& list)`
+- `void Initialize(const std::initializer_list<std::initializer_list<TVar>> &list)`
+- `inline TPZFMatrix(const std::initializer_list< std::initializer_list<TVar> > &list)`
+- `virtual ~TPZFMatrix()`
+- `int64_t MemoryFootprint() const override`
+- `template<class TVar2> void CopyFromDiffPrecision(TPZFMatrix<TVar2> &orig)`
+- `void CopyFrom(const TPZMatrix<TVar> * mat) override`
+- `virtual void UpdateFrom(TPZAutoPointer<TPZMatrix<TVar> > mat) override`
+- `int PutVal(const int64_t row,const int64_t col,const TVar & value ) override`
+- `const TVar GetVal(const int64_t row,const int64_t col ) const override`
+- `virtual TVar &s(const int64_t row, const int64_t col) override`
+- `TVar &g(const int64_t row, const int64_t col) const`
+- `void AddFel(TPZFMatrix<TVar> &rhs,TPZVec<int64_t> &destination)`
+- `void AddFel(TPZFMatrix<TVar> &rhs,TPZVec<int64_t> &source, TPZVec<int64_t> &destination)`
+- `void AddFelNonAtomic(TPZFMatrix<TVar> &rhs,TPZVec<int64_t> &source, TPZVec<int64_t> &destination)`
+- `virtual void MultAdd(const TPZFMatrix<TVar> &x,const TPZFMatrix<TVar> &y, TPZFMatrix<TVar> &z, const TVar alpha=1.,const TVar beta = 0.,const int opt = 0) const override`
+- `virtual void AddContribution(int64_t i, int64_t j, const TPZFMatrix<TVar> & A, int transpA, const TPZFMatrix<TVar>& B, int transpB, const TVar alpha) override`
+- `TVar &operator()(const int64_t row,const int64_t col)`
+- `TVar operator()(const int64_t row,const int64_t col) const`
+- `TVar &operator()(const int64_t row)`
+- `virtual TPZFMatrix<TVar>& operator= (const std::initializer_list<TVar>& list)`
+- `TPZFMatrix<TVar>& operator= (const std::initializer_list< std::initializer_list<TVar> >& list)`
+- `TPZFMatrix<TVar> operator+ (const TPZFMatrix<TVar> &A ) const`
+- `TPZFMatrix<TVar> operator- (const TPZFMatrix<TVar> &A ) const`
+- `TPZFMatrix<TVar> operator* (const TPZFMatrix<TVar> &A ) const`
+- `TPZFMatrix<TVar> &operator+=(const TPZMatrix<TVar> &A )`
+- `TPZFMatrix<TVar> &operator-=(const TPZMatrix<TVar> &A )`
+- `void InitializeEqualFromList (const std::initializer_list< std::initializer_list<TVar> >& list)`
+- `void ZAXPY(const TVar alpha, const TPZFMatrix<TVar> &p)`
+- `void TimesBetaPlusZ(const TVar beta, const TPZFMatrix<TVar> &z)`
+- `TPZFMatrix<TVar> &operator= (const TPZMatrix<TVar> &A )`
+- `TPZFMatrix<TVar> &operator= (const TVar val )`
+- `TPZFMatrix<TVar> operator+ (const TVar val ) const`
+- `TPZFMatrix<TVar> operator- (const TVar val ) const`
+- `TPZFMatrix<TVar> operator* (const TVar val ) const`
+- `TPZFMatrix<TVar> &operator+=(const TVar val )`
+- `TPZFMatrix<TVar> &operator-=(const TVar val )`
+- `TPZFMatrix<TVar> &operator*=(const TVar val ) override`
+- `int Resize(const int64_t newRows,const int64_t wCols ) override`
+- `int SetSize(int64_t newRows, int64_t newCols)`
+- `int Remodel(const int64_t newRows,const int64_t wCols )`
+- `int Redim(const int64_t newRows,const int64_t newCols ) override`
+- `int Zero() override`
+- `void Symetrize()`
+- `void InitializePivot()`
+- `void GramSchmidt(TPZFMatrix<TVar> &Orthog, TPZFMatrix<TVar> &TransfToOrthog)`
+- `void DeterminantInverse(TVar &determinant, TPZFMatrix<TVar> &inverse)`
+- `void Transpose(TPZMatrix<TVar> *const T, bool conj=false) const override`
+- `void Transpose()`
+- `void ConjTranspose()`
+- `virtual int Decompose(const DecomposeType dt) override`
+- `int SolveDirect( TPZFMatrix<TVar> &B , DecomposeType dt, std::list<int64_t> &singular)`
+- `int SolveDirect( TPZFMatrix<TVar> &B , const DecomposeType dt) override`
+- `int SolveDirect ( TPZFMatrix<TVar>& F , const DecomposeType dt) const override`
+- `/ int Solve_LU( TPZFMatrix<TVar>*B, std::list<int64_t> &singular)`
+- `int Solve_LU( TPZFMatrix<TVar>*B )`
+- `int Solve_Cholesky( TPZFMatrix<TVar>* B )`
+- `int Solve_Cholesky( TPZFMatrix<TVar>* B, std::list<int64_t> &singular )`
+- `int Solve_LDLt( TPZFMatrix<TVar>* B )`
+- `virtual int Decompose_Cholesky()`
+- `virtual int Decompose_Cholesky(std::list<int64_t> &singular)`
+- `virtual int Decompose_LU(std::list<int64_t> &singular)`
+- `virtual int Decompose_LU()`
+- `virtual int Decompose_LDLt()`
+- `static int Substitution(const TVar *ptr, int64_t rows, TPZFMatrix<TVar> *B)`
+- `virtual int Substitution( TPZFMatrix<TVar> *B ) const`
+- `virtual int Decompose_LU(TPZVec<int> &index)`
+- `virtual int Substitution( TPZFMatrix<TVar> *B, const TPZVec<int> &index ) const`
+- `static int Substitution(const TVar *ptr, int64_t rows, TPZFMatrix<TVar> *B, const TPZVec<int> &index )`
+- `virtual int Subst_Forward( TPZFMatrix<TVar>* b ) const`
+- `virtual int Subst_Backward( TPZFMatrix<TVar>* b ) const`
+- `virtual int Subst_LForward( TPZFMatrix<TVar>* b ) const`
+- `virtual int Subst_LBackward( TPZFMatrix<TVar>* b ) const`
+- `virtual int Subst_Diag( TPZFMatrix<TVar>* b ) const`
+- `virtual int SolveEigenProblem(TPZVec < CTVar > &w, TPZFMatrix < CTVar > &eigenVectors)`
+- `virtual int SolveEigenProblem(TPZVec < CTVar > &w)`
+- `virtual int SolveGeneralisedEigenProblem(TPZFMatrix< TVar > &B , TPZVec < CTVar > &w, TPZFMatrix < CTVar > &eigenVectors)`
+- `virtual int SolveGeneralisedEigenProblem(TPZFMatrix< TVar > &B , TPZVec < CTVar > &w)`
+- `int SingularValueDecomposition(TPZFMatrix<TVar>& U, TPZFMatrix<TVar>& S, TPZFMatrix<TVar>& VT,char jobU='S', char jobVT='S')`
+- `inline int SVD(TPZFMatrix<TVar>& U, TPZFMatrix<TVar>& S, TPZFMatrix<TVar>& VT,char jobU='S', char jobVT='S')`
+- `int ClassId() const override`
+- `void Read(TPZStream &buf, void *context ) override`
+- `void Write(TPZStream &buf, int withclassid ) const override`
+- `virtual bool Compare(TPZSavable *copy, bool override = false) override`
+- `virtual bool Compare(TPZSavable *copy, bool override = false) const override`
+- `operator const TVar*() const`
+- `static void PrintStatic(const TVar *ptr, int64_t rows, int64_t cols, const char *name, std::ostream& out,const MatrixOutputFormat form)`
+- `inline TVar *& Elem() override`
+- `inline const TVar *Elem() const override`
+
+Does NOT exist (common mistakes):
+- Dense matrix (`#include "pzfmatrix.h"`), also the type of solution and load vectors (`TPZFMatrix<STATE> &sol = an.Solution();` is an `neq x 1` matrix). Sizes: `M.Rows()`, `M.Cols()` (no `rows()`, `cols()`, `size()`). Entries: `M(i, j)` (or `M(i)` for column 0), `M.GetVal(i, j)`, `M.PutVal(i, j, v)`. Constructor `TPZFMatrix<STATE> M(rows, cols, initial);`.
+- `M.Resize(r, c)` keeps the old values, `M.Redim(r, c)` resets everything to zero, `M.Zero()` zeroes. Product `A.Multiply(B, C);` writes `C = A*B` (C is resized); transpose `A.Transpose(&At);` (pointer argument). Print with `M.Print("name", std::cout);`.
