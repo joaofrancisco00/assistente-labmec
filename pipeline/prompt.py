@@ -240,7 +240,10 @@ def _montar_prompt(
         partes_extra = ["\n\n=== ADDITIONAL DECLARATIONS (for retry) ==="]
         for doc in extras_docs:
             classe = doc.metadata.get("classe", "")
-            label = f"[Class: {classe}]" if classe else "[Header]"
+            if doc.metadata.get("tipo") == "doc_card":
+                label = f"[API card: {Path(doc.metadata.get('source', '')).stem}]"
+            else:
+                label = f"[Class: {classe}]" if classe else "[Header]"
             partes_extra.append(f"{label}\n{doc.page_content}")
         partes_extra.append("=== END OF ADDITIONAL DECLARATIONS ===")
         bloco_extra = "\n\n---\n\n".join(partes_extra)

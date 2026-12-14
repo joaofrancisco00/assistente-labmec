@@ -2181,6 +2181,34 @@ class TestPolimentoValidacaoERetrieval(unittest.TestCase):
         self.assertEqual(cards[0].metadata["source"], "wiki/classes/TPZVTKGeoMesh.md")
 
 
+class TestCardDaClasseDoErro(unittest.TestCase):
+    def test_retry_traz_card_existente_e_pula_o_que_ja_esta_no_contexto(self):
+        from langchain_core.documents import Document
+
+        def card(nome):
+            return Document(page_content=f"# {nome}",
+                            metadata={"tipo": "doc_card", "source": f"wiki/classes/{nome}.md"})
+
+        class _Wiki:
+            def similarity_search(self, query, k=5, filter=None):
+                return [card(query)] if query in ("TPZCompEl", "TPZGeoMesh") else []
+
+        cards = pipeline._cards_das_classes_do_erro(
+            _Wiki(), {"TPZCompEl", "TPZGeoMesh", "TPZSemCard"}, [card("TPZGeoMesh")])
+        self.assertEqual([d.metadata["source"] for d in cards], ["wiki/classes/TPZCompEl.md"])
+        self.assertEqual(pipeline._cards_das_classes_do_erro(None, {"TPZCompEl"}, []), [])
+
+    def test_bloco_de_retry_rotula_o_card(self):
+        from langchain_core.documents import Document
+        from pipeline.prompt import _montar_prompt
+
+        doc = Document(page_content="# TPZCompEl - API card",
+                       metadata={"tipo": "doc_card", "source": "wiki/classes/TPZCompEl.md"})
+        prompt = _montar_prompt("q", "ctx", "sys", set(), set(), None, None, None, None, set(),
+                                extras_docs=[doc])
+        self.assertIn("[API card: TPZCompEl]", prompt)
+
+
 class TestOrdemDasClassesNoRetrieval(unittest.TestCase):
     def test_classe_citada_pelo_nome_vem_antes_das_da_intencao(self):
         q = ("Write a complete NeoPZ program that computes the smallest eigenvalues of the "

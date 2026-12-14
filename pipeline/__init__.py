@@ -81,6 +81,7 @@ from .retrieval import (
     _dedup_docs,
     _buscar_declaracoes_por_classe,
     _buscar_declaracoes_por_nome,
+    _buscar_cards,
     _recuperar_contexto,
 )
 
@@ -252,6 +253,21 @@ def _limite_escalonado(llm) -> float:
     if getattr(llm, "model_name", "") == NVIDIA_MODEL_PRECISO:
         return RETRY_PRECISO_LIMITE_S
     return THINKING_LIMITE_S
+
+
+def _cards_das_classes_do_erro(wiki_db, classes: set, docs_presentes: list, limite: int = 3) -> list:
+    """Cards existentes das classes citadas nos erros da tentativa anterior.
+
+    A analise das falhas (ineditas2/reserva) mostrou que, no retry, o reforco
+    trazia so o header cru da classe do erro mesmo quando havia um card com a
+    nota certa (ex.: TPZGeoElSide, TPZGeoMeshTools, TPZCompMesh). Classes
+    cujo card ja esta no contexto ficam de fora.
+    """
+    if wiki_db is None or not classes:
+        return []
+    presentes = {Path(d.metadata.get("source", "") or "").stem for d in docs_presentes
+                 if d.metadata.get("tipo") == "doc_card"}
+    return _buscar_cards(wiki_db, sorted(c for c in classes if c not in presentes), limite=limite)
 
 
 def _selecionar_llm_tentativa(llm_principal, tentativa: int, explicativa: bool, w_docs: list):
@@ -1032,12 +1048,17 @@ def gerar_codigo(
             classes_reforco.add(cls)
         classes_reforco |= _classes_citadas_em_erros(erros_compilacao or [], whitelist)
         classes_reforco |= _classes_citadas_em_erros(erros_aridade or [], whitelist)
+        cards_erro = _cards_das_classes_do_erro(wiki_db, classes_reforco, w_docs + extras_acumulados)
+        classes_com_card_erro = {Path(d.metadata.get("source", "")).stem for d in cards_erro}
         classes_reforco -= {d.metadata.get("classe", "") for d in docs_atuais}
+        # O card ja traz as declaracoes publicas verbatim + as notas: o header
+        # cru da mesma classe so duplicaria (e e o que o modelo ja errou)
+        classes_reforco -= classes_com_card_erro
 
         extras = _buscar_declaracoes_por_classe(headers_db, pergunta, classes_reforco, limite=K_HEADERS)
         extras += _buscar_declaracoes_por_nome(
             headers_db, _nomes_citados_em_erros(erros_compilacao or []), limite=2)
-        extras = _despriorizar_legado(_dedup_docs(extras + docs_semanticos))
+        extras = cards_erro + _despriorizar_legado(_dedup_docs(extras + docs_semanticos))
         ja_presentes = {d.page_content for d in docs_atuais}
         extras = [d for d in extras if d.page_content not in ja_presentes]
         if extras:
