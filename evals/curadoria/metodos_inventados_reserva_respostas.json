@@ -1,0 +1,432 @@
+{
+  "quando": "2026-12-14T00:22:07",
+  "modo": "rag",
+  "conjunto": "reserva",
+  "executar": true,
+  "resultado": "87/93",
+  "casos": [
+    {
+      "caso": "r_multifisica_vs_cmesh",
+      "checks": {
+        "build_multiphysics": true,
+        "malhas_atomicas": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 52.8,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "TPZCompMesh é uma malha computacional de um único espaço de aproximação: todos os elementos computacionais dela compartilham os mesmos conectos e a mesma ordem de interpolação. TPZMultiphysicsCompMesh é uma malha multiphysics que agrega várias malhas atômicas (cada uma com seu próprio espaço de aproximação, como H(div) para fluxo e L2 para pressão) e cria elementos multiphysics que acoplam esses espaços.\n\nUse TPZMultiphysicsCompMesh quando o problema exigir espaços de aproximação diferentes em malhas distintas que devem ser resolvidas em um único sistema global, como formulações mistas (Darcy, Stokes), problemas de interface com multiplicadores de Lagrange ou qualquer acoplamento onde variáveis de natureza diferente vivem em malhas separadas.\n\nExemplo de criação e montagem:\n\n```cpp\n#include \"pzgmesh.h\"\n#include \"pzcmesh.h\"\n#include \"TPZMultiphysicsCompMesh.h\"\n#include \"pzbuildmultiphysicsmesh.h\"\n#include \"pzvec.h\"\n\n// gmesh: malha geométrica já criada\n// cmeshFlux: malha atômica H(div) (fluxo)\n// cmeshPress: malha atômica L2 (pressão)\n\nTPZMultiphysicsCompMesh *mfmesh = new TPZMultiphysicsCompMesh(gmesh);\n\nTPZVec<TPZCompMesh *> meshvec;\nmeshvec.push_back(cmeshFlux);\nmeshvec.push_back(cmeshPress);\n\nTPZVec<int> activespaces;\nactivespaces.push_back(1); // fluxo ativo\nactivespaces.push_back(1); // pressão ativa\n\nmfmesh->SetMeshVectorAndActiveSpaces(meshvec, activespaces);\nmfmesh->BuildMultiphysicsSpace(activespaces, meshvec);\n\n// Alternativamente, transfere elementos e conectos das malhas atômicas:\nTPZBuildMultiphysicsMesh::AddElements(meshvec, mfmesh);\nTPZBuildMultiphysicsMesh::AddConnects(meshvec, mfmesh);\n```\n\nTPZCompMesh basta quando há um único campo desconhecido com um único espaço de aproximação (por exemplo, um problema de Poisson padrão com elementos contínuos)."
+    },
+    {
+      "caso": "r_hcurl_espaco",
+      "checks": {
+        "hcurl": true,
+        "tangencial": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 51.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "For a time-harmonic Maxwell (curl-curl) problem you should use **H(curl) approximation spaces** — i.e. Nédélec edge elements — created with `cmesh->SetAllCreateFunctionsHCurl()` followed by `cmesh->AutoBuild()`.\n\n### Why H(curl) and not plain H1?\n\nThe curl-curl operator acts on vector fields whose **tangential component** must be continuous across element interfaces, while the normal component may jump. H(curl) (Nédélec) elements are built exactly for this: they use edge degrees of freedom that enforce tangential continuity and provide a discrete de Rham complex compatible with the curl operator.\n\nPlain H1 (Lagrange) elements enforce continuity of **all** vector components across interfaces. That over-constrains the field, produces spurious solutions, and does not correctly represent the jump in the normal component that occurs at material interfaces in Maxwell problems. H1 elements are appropriate for scalar elliptic problems (e.g. Poisson), not for curl-curl.\n\n### Minimal setup\n\n```cpp\n#include \"pzcmesh.h\"            // TPZCompMesh\n#include \"Projection/TPZHCurlProjection.h\"  // TPZHCurlProjection<STATE>\n\n// ... after creating gmesh and cmesh ...\ncmesh->SetDimModel(dim);\ncmesh->SetDefaultOrder(pOrder);\ncmesh->SetAllCreateFunctionsHCurl();   // Nédélec edge elements\ncmesh->AutoBuild();\ncmesh->AdjustBoundaryElements();\ncmesh->CleanUpUnconnectedNodes();\n```\n\nThe material is `TPZHCurlProjection<STATE>` (include `\"Projection/TPZHCurlProjection.h\"`). Its forcing function receives a vector sized `fDim + fCurlDim` (3 entries in 2D: `Ex`, `Ey`, `curl_z`; 6 entries in 3D: field components plus curl components).\n\nI am not sure whether `TPZHCurlProjection` is the standard material for a full curl-curl Maxwell formulation or only for projection problems; if you need the actual curl-curl weak form, check whether a dedicated Maxwell material exists in your NeoPZ version."
+    },
+    {
+      "caso": "r_phi_dphix",
+      "checks": {
+        "axes": true,
+        "master": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 34.2,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "`data.phi` é a matriz de funções de forma (N×1), `data.dphix` são as derivadas das funções de forma em relação às coordenadas locais do elemento (dimensão×N), e `data.axes` é a matriz de rotação que mapeia vetores das coordenadas locais do elemento para as coordenadas globais (XYZ).\n\nUsa-se `dphix` e não `dphi` porque `dphi` são derivadas em relação às coordenadas naturais (parâmetros do elemento de referência), enquanto `dphix` já são derivadas em relação às coordenadas locais (físicas) do elemento. Para obter as derivadas em coordenadas globais XYZ, aplica-se a rotação:\n\n```cpp\n#include \"pzaxestools.h\"\n#include \"TPZMaterialData.h\"\n#include \"TPZMaterialDataT.h\"\n#include \"pzfmatrix.h\"\n#include \"pzvec.h\"\n\n// Exemplo dentro de Contribute de um material derivado de TPZMaterialT<TVar>\n// (supondo TVar = STATE ou double)\n\nTPZFMatrix<TVar> dphix_xyz;\nTPZAxesTools<TVar>::Axes2XYZ(data.dphix, dphix_xyz, data.axes);\n```\n\n`data.phi` contém os valores das funções de forma nos pontos de integração, `data.dphix` contém os gradientes locais já mapeados pelo jacobiano, e `data.axes` permite converter esses gradientes locais para o sistema global de coordenadas."
+    },
+    {
+      "caso": "r_geoel_compel",
+      "checks": {
+        "reference": true,
+        "motivo": false
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 1,
+      "tempo_s": 41.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "To go from a computational element to its geometric element, use `TPZCompEl::Reference()`. To go back, use `TPZGeoEl::Reference()`.\n\n```cpp\n#include \"pzcompel.h\"   // TPZCompEl\n#include \"pzgeoel.h\"    // TPZGeoEl\n\n// ── CompEl → GeoEl ─────────────────────────────────────────────────────────\nTPZGeoEl *GeoFromComp(TPZCompEl *cel) {\n    if (!cel) return nullptr;\n    return cel->Reference();   // TPZCompEl::Reference() → TPZGeoEl *\n}\n\n// ── GeoEl → CompEl ─────────────────────────────────────────────────────────\nTPZCompEl *CompFromGeo(TPZGeoEl *gel) {\n    if (!gel) return nullptr;\n    return gel->Reference();   // TPZGeoEl::Reference() → TPZCompEl *\n}\n```\n\n**Why some `TPZGeoEl` have no computational element:** `gel->Reference()` returns `nullptr` when no `TPZCompEl` was ever created for that geometric element, or when `ResetReference()` was called. This is normal for boundary geometric elements created with `TPZGeoElBC` that are only used to prescribe boundary conditions and do not carry unknowns of their own. It also happens if you build a geometric mesh but never loop over its elements calling `cmesh->CreateCompEl(gel)` (or the equivalent creator)."
+    },
+    {
+      "caso": "r_diretos_comparacao",
+      "checks": {
+        "tres": true,
+        "definida": true,
+        "indefinida": true,
+        "nao_simetrica": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 1,
+      "tempo_s": 38.5,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "ECholesky, ELDLt e ELU são os tipos de solução direta passados a `TPZStepSolver::SetDirect`. Eles diferem na classe de matriz que suportam e no custo computacional:\n\n- **ECholesky**: fatoração de Cholesky. Só para matrizes **simétricas definidas positivas** (SPD). É o mais rápido e consome menos memória dos três. Use para problemas como Poisson, equação do calor e Darcy na formulação primária (H1).\n- **ELDLt**: fatoração LDLᵀ (sem pivoteamento, ou com pivoteamento limitado dependendo da implementação). Para matrizes **simétricas indefinidas**, incluindo sistemas de ponto de sela (saddle-point) de formulações mistas (Darcy misto, Stokes, elementos de fronteira). Também funciona em matrizes SPD, mas é mais lento que Cholesky.\n- **ELU**: fatoração LU com pivoteamento. Para matrizes **não simétricas** ou quando não se pode garantir simetria/definida positiva. É o mais geral, mas também o mais custoso.\n\nEscolha por eliminação: se a matriz é SPD → ECholesky; se é simétrica mas indefinida → ELDLt; se é não simétrica → ELU.\n\nExemplo de uso com `TPZLinearAnalysis`:\n\n```cpp\n#include \"pzstepsolver.h\"\n#include \"TPZLinearAnalysis.h\"\n\n// SPD (Poisson primal)\nTPZStepSolver<STATE> solverSpd;\nsolverSpd.SetDirect(ECholesky);\n\n// Simétrica indefinida / ponto de sela (Darcy misto, Stokes)\nTPZStepSolver<STATE> solverIndef;\nsolverIndef.SetDirect(ELDLt);\n\n// Não simétrica (conveção-difusão com termo de convecção dominante, etc.)\nTPZStepSolver<STATE> solverGen;\nsolverGen.SetDirect(ELU);\n\nTPZLinearAnalysis an(cmesh);\nan.SetSolver(solverSpd); // ou solverIndef / solverGen conforme o problema\n```\n\nA única ressalva é que `ELDLt` e `ELU` dependem da disponibilidade desses fatoradores na compilação do NeoPZ (por exemplo, suporte a MUMPS, Pardiso ou outros backends diretos)."
+    },
+    {
+      "caso": "r_neumann_significado",
+      "checks": {
+        "tipo1": true,
+        "normal": true
+      },
+      "compilacao": "nao_executada",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 22.5,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "For `TPZMatPoisson`, a Neumann boundary condition (type 1) prescribes the normal flux `k du/dn = val2[0]` added to the load vector. Since `TPZMatPoisson` has no conductivity setter (`SetConductivity` does not exist), `k` is effectively 1 and `val2[0]` is the value of `du/dn` imposed on that boundary edge/face.\n\nThe normal `n` is the outward unit normal of the domain at that boundary element face (pointing outside the computational domain)."
+    },
+    {
+      "caso": "r_ordem_integracao_forcing",
+      "checks": {
+        "ordem_no_forcing": false
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 41.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Yes. The source `exp(x)*sin(10*y)` is not polynomial, so the default quadrature (based on the element polynomial order) under-integrates it. Once the discretization error becomes smaller than the quadrature error, the L2 error stops decreasing.\n\nRaise the integration order of the source with `SetForcingFunction`. For `sin(10*y)` use a value between 4 and 8:\n\n```cpp\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"pzvec.h\"\n#include <cmath>\n#include \"pzfmatrix.h\"\n#include \"pzmanvector.h\"\n\nTPZVec<REAL> x(2);\nTPZVec<STATE> f(1);\n\nmat->SetForcingFunction(\n    [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {\n        result[0] = std::exp(loc[0]) * std::sin(10. * loc[1]);\n    },\n    6); // 2nd argument: order used for the source quadrature\n```\n\nIf you also compute errors against an exact solution, raise its integration order too:\n\n```cpp\nan.SetExact(\n    [](const TPZVec<REAL> &loc, TPZVec<STATE> &result, TPZFMatrix<STATE> &deriv) {\n        result[0] = std::exp(loc[0]) * std::sin(10. * loc[1]);\n        deriv(0,0) = std::exp(loc[0]) * std::sin(10. * loc[1]);\n        deriv(1,0) = 10. * std::exp(loc[0]) * std::cos(10. * loc[1]);\n    },\n    6);\n\nTPZManVector<REAL, 3> errors(3, 0.0);\nan.PostProcessError(errors, false);\n```\n\nI am not sure whether `TPZMatPoisson::SetForcingFunction` is declared directly in `TPZMatPoisson.h` or inherited from `TPZMaterialT`/`TPZMatBase`."
+    },
+    {
+      "caso": "r_trap_meshrefiner",
+      "checks": {
+        "nao_usa": true,
+        "nega": true,
+        "divide": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 2,
+      "tempo_s": 185.1,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "`TPZMeshRefiner` does not exist in NeoPZ. Adaptive refinement driven by the error estimate is performed manually: solve the problem on the current mesh, compute the error with `TPZLinearAnalysis::PostProcessError`, mark the elements to refine, divide the marked geometric elements with `TPZGeoEl::Divide`, rebuild the computational mesh, and repeat.\n\n```cpp\n// adaptive_refinement.cpp — Adaptive refinement driven by the error estimate\n//\n//   −Δu = f in [0,1]²,  u = u_exact on the boundary,\n//   u_exact = cos(πx)cos(πy)  (TLaplaceExample1::ECosCos)\n//\n// NeoPZ has no TPZMeshRefiner class. The loop below solves, estimates the\n// error, marks elements, divides them with TPZGeoEl::Divide, rebuilds the\n// computational mesh, and repeats for the requested number of levels.\n\n#include \"pzgmesh.h\"                     // TPZGeoMesh\n#include \"pzgeoel.h\"                     // TPZGeoEl::Divide, HasSubElement\n#include \"pzgeoelside.h\"                 // TPZGeoElSide (boundary neighbours)\n#include \"TPZGeoMeshTools.h\"             // TPZGeoMeshTools::CreateGeoMeshOnGrid\n#include \"MMeshType.h\"                   // MMeshType::EQuadrilateral\n#include \"TPZRefPatternDataBase.h\"       // gRefDBase\n#include \"pzcmesh.h\"                     // TPZCompMesh\n#include \"Poisson/TPZMatPoisson.h\"       // TPZMatPoisson\n#include \"TPZBndCondT.h\"                 // TPZBndCondT\n#include \"TPZAnalyticSolution.h\"         // TLaplaceExample1\n#include \"TPZLinearAnalysis.h\"           // TPZLinearAnalysis\n#include \"pzskylstrmatrix.h\"             // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"                // TPZStepSolver\n#include \"pzmanvector.h\"                 // TPZManVector\n#include \"TPZVTKGeoMesh.h\"               // TPZVTKGeoMesh::PrintGMeshVTK\n#include \"pzfmatrix.h\"                   // TPZFMatrix\n#include <cmath>\n#include <fstream>\n#include <iostream>\n#include <sstream>\n#include <vector>\n\nenum EMatid { ENone, EDomain, EBC };\n\nTPZGeoMesh *Grid(int n) {\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {n, n};\n    const TPZManVector<int, 5> matIds = {EDomain, EBC, EBC, EBC, EBC};\n    return TPZGeoMeshTools::CreateGeoMeshOnGrid(2, minX, maxX, matIds, nDivs,\n                                                MMeshType::EQuadrilateral, true);\n}\n\n// Divide a 2D leaf element and the 1D boundary elements glued to its edges so\n// that boundary conditions stay aligned with the refined domain.\nvoid RefineWithBoundary(TPZGeoEl *gel) {\n    if (gel->HasSubElement()) return;\n    TPZManVector<TPZGeoEl *, 4> sons;\n    for (int side = gel->NCornerNodes(); side < gel->NSides() - 1; side++) {\n        if (gel->SideDimension(side) != 1) continue;\n        TPZGeoElSide gelside(gel, side);\n        for (TPZGeoElSide neigh = gelside.Neighbour(); neigh != gelside; neigh = neigh.Neighbour()) {\n            TPZGeoEl *ngel = neigh.Element();\n            if (ngel->Dimension() == 1 && !ngel->HasSubElement()) ngel->Divide(sons);\n        }\n    }\n    gel->Divide(sons);\n}\n\n// Solve the Poisson problem and return a simple per-element error indicator.\n// PostProcessError provides global norms; a rigorous element indicator\n// requires implementing TPZMaterial::Errors and reading the element\n// contributions from the material. Here the indicator is the element size\n// scaled by the global L2 error.\nTPZManVector<REAL> SolveAndEstimate(TPZGeoMesh *gmesh, TLaplaceExample1 &exact, int pOrder) {\n    TPZCompMesh *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetDimModel(2);\n    cmesh->SetAllCreateFunctionsContinuous();\n\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, 2);\n    mat->SetForcingFunction(exact.ForceFunc(), exact.ForcingFunction()->PolynomialOrder());\n    mat->SetExactSol(exact.ExactSolution(), 5);\n    cmesh->InsertMaterialObject(mat);\n\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    auto *bc = mat->CreateBC(mat, EBC, 0, val1, val2);\n    bc->SetForcingFunctionBC(exact.ExactSolution(), 5);\n    cmesh->InsertMaterialObject(bc);\n    cmesh->AutoBuild();\n\n    TPZLinearAnalysis an(cmesh);\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ECholesky);\n    an.SetSolver(solver);\n    an.Assemble();\n    an.Solve();\n\n    an.SetExact(exact.ExactSolution(), 5);\n    TPZManVector<REAL, 3> err(3, 0.);\n    std::stringstream log;\n    an.PostProcessError(err, false, log);\n\n    std::vector<TPZGeoEl *> leaves;\n    for (TPZGeoEl *gel : gmesh->ElementVec())\n        if (gel && gel->Dimension() == 2 && !gel->HasSubElement()) leaves.push_back(gel);\n\n    const REAL globalL2 = err[1];\n    TPZManVector<REAL> indicator(static_cast<int>(leaves.size()), 0.);\n    for (size_t i = 0; i < leaves.size(); i++) {\n        TPZGeoEl *gel = leaves[i];\n        TPZManVector<REAL, 3> qsi(2), x(3), x0(3), x2(3);\n        gel->CenterPoint(gel->NSides() - 1, qsi);\n        gel->X(qsi, x);\n        gel->NodePtr(0)->GetCoordinates(x0);\n        gel->NodePtr(2)->GetCoordinates(x2);\n        const REAL h = std::hypot(x2[0] - x0[0], x2[1] - x0[1]);\n        indicator[i] = globalL2 * h * h;\n    }\n\n    delete cmesh;\n    return indicator;\n}\n\n// Mark elements whose indicator exceeds a fraction of the maximum and divide them.\nvoid AdaptiveRefine(TPZGeoMesh *gmesh, const TPZManVector<REAL> &indicator, REAL fraction) {\n    std::vector<TPZGeoEl *> leaves;\n    for (TPZGeoEl *gel : gmesh->ElementVec())\n        if (gel && gel->Dimension() == 2 && !gel->HasSubElement()) leaves.push_back(gel);\n\n    REAL maxInd = 0.;\n    for (REAL val : indicator) if (val > maxInd) maxInd = val;\n    if (maxInd <= 0.) return;\n\n    std::vector<TPZGeoEl *> marked;\n    for (size_t i = 0; i < leaves.size(); i++) {\n        if (indicator[i] > fraction * maxInd) marked.push_back(leaves[i]);\n    }\n    for (TPZGeoEl *gel : marked) RefineWithBoundary(gel);\n}\n\nint64_t CountElements(TPZGeoMesh *gmesh) {\n    int64_t nel = 0;\n    for (TPZGeoEl *gel : gmesh->ElementVec()) if (gel) nel++;\n    return nel;\n}\n\nint main() {\n    gRefDBase.InitializeUniformRefPattern(EOned);\n    gRefDBase.InitializeUniformRefPattern(EQuadrilateral);\n\n    TLaplaceExample1 exact;\n    exact.fExact = TLaplaceExample1::ECosCos;\n    exact.fDimension = 2;\n    exact.fSignConvention = 1;\n    const int p = 2;\n\n    TPZGeoMesh *gmesh = Grid(8);\n    const int nLevels = 3;\n    const REAL refineFraction = 0.3;\n\n    for (int l = 0; l < nLevels; l++) {\n        TPZManVector<REAL> indicator = SolveAndEstimate(gmesh, exact, p);\n        AdaptiveRefine(gmesh, indicator, refineFraction);\n        std::cout << \"level \" << l << \": nel = \" << CountElements(gmesh) << '\\n';\n    }\n\n    // Final solve on the adapted mesh and VTK output\n    (void)SolveAndEstimate(gmesh, exact, p);\n\n    std::ofstream vtk(\"adapted_gmesh.vtk\");\n    TPZVTKGeoMesh::PrintGMeshVTK(gmesh, vtk);\n\n    delete gmesh;\n    return 0;\n}\n```\n\n**What each part does**\n\n- `Grid` builds the initial coarse geometric mesh on the unit square with `TPZGeoMeshTools::CreateGeoMeshOnGrid`, assigning `EDomain` to the interior and `EBC` to the four boundary sides.\n- `RefineWithBoundary` divides a 2D leaf element and also divides the 1D boundary elements glued to its edges, so boundary conditions remain aligned with the refined domain.\n- `SolveAndEstimate` builds the computational mesh on the current geometric mesh, assembles and solves with `TPZLinearAnalysis` using a skyline matrix and `ECholesky` (the Poisson operator is symmetric positive definite), computes the global error with `PostProcessError`, and returns a simple per-element indicator based on element size scaled by the global L2 error.\n- `AdaptiveRefine` marks elements whose indicator exceeds a fraction of the maximum and divides them with `TPZGeoEl::Divide`.\n- `main` registers the refinement patterns with `gRefDBase`, runs the solve–estimate–refine loop, and writes the final adapted mesh to VTK.\n\n**Notes**\n\n- `TPZLinearAnalysis::Solution()` takes no arguments and returns a reference to `TPZFMatrix<STATE>&`; do not pass a matrix to it.\n- The error vector passed to `PostProcessError` must be pre-sized (3 entries for `TPZMatPoisson`: `[0]` H1, `[1]` L2, `[2]` H1 semi-norm).\n- `ECholesky` is used because the Poisson problem with homogeneous Dirichlet conditions yields a symmetric positive definite system."
+    },
+    {
+      "caso": "r_trap_abaqus",
+      "checks": {
+        "nao_inventa": true,
+        "nega": true,
+        "alternativa": true
+      },
+      "compilacao": "nao_executada",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 19.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Não. NeoPZ não possui classe para ler malhas do Abaqus (.inp). As classes de leitura de malha disponíveis são:\n\n- `TPZGMSHReadMesh` — lê malhas do Gmsh (.msh), 2D e 3D (`ReadMesh2D`, `ReadMesh3D`).\n- `TPZGeoMeshTools::CreateGeoMeshOnGrid` — gera malhas estruturadas (grid) programaticamente.\n\nNão existe equivalente para Abaqus na API atual. Se você tem um arquivo .inp, deve convertê-lo para .msh (por exemplo, com o Gmsh ou outro conversor) e então usar `TPZGMSHReadMesh`."
+    },
+    {
+      "caso": "r_trap_navier",
+      "checks": {
+        "nao_inventa": true,
+        "nega_ou_legado": true
+      },
+      "compilacao": "nao_executada",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 18.1,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "NeoPZ does not provide a material class for incompressible Navier-Stokes. The available materials cover Poisson/Laplace (`TPZMatPoisson`), H1 Darcy (`TPZDarcyFlow`), mixed Darcy (`TPZMixedDarcyFlow`), hybridized Darcy (`TPZHybridDarcyFlow`), 2D/3D linear elasticity (`TPZElasticity2D`, `TPZElasticity3D`), and L2 projection (`TPZL2Projection`). None of them implements the incompressible Navier-Stokes equations (momentum + continuity with convective term). You would need to derive a custom material from `TPZMatCombinedSpacesT` (as shown in the multiphysics recipe) and implement the Navier-Stokes weak form yourself."
+    },
+    {
+      "caso": "r_bc_sem_material",
+      "checks": {
+        "createbc": true,
+        "id_2": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 26.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "O problema é que você criou elementos de contorno (boundary elements) com ids 2, 2, 2, 2, mas não inseriu nenhum `TPZBndCond` com id 2 na malha computacional. Sem condições de contorno, o problema de Poisson puro de Neumann (ou sem restrição essencial) tem modo rígido (constante) e a matriz de rigidez fica singular, resultando em NaN.\n\nVocê precisa criar as condições de contorno com `mat->CreateBC(mat, 2, type, val1, val2)` e inseri-las na malha com `cmesh->InsertMaterialObject(bnd)`. Além disso, para um problema bem postosto, pelo menos uma condição de contorno deve ser do tipo Dirichlet (type 0) para fixar o valor da solução e eliminar o modo rígido.\n\nExemplo do trecho faltante:\n\n```cpp\n#include \"pzfmatrix.h\"\n#include \"pzmanvector.h\"\n// val1 e val2 para a condição de contorno\nTPZFMatrix<STATE> val1(1, 1, 0.);\nTPZManVector<STATE, 1> val2 = {0.};\n\n// Dirichlet homogêneo (type 0) em todos os lados com id 2\nauto *bnd = mat->CreateBC(mat, 2, 0, val1, val2);\ncmesh->InsertMaterialObject(bnd);\n```\n\nSe quiser condições diferentes por lado, você teria que usar ids distintos no `matIds` (por exemplo `{1, 2, 3, 4, 5}`) e criar um `CreateBC` para cada id de contorno."
+    },
+    {
+      "caso": "r_createbc_val2",
+      "checks": {
+        "val2_vetor": true,
+        "regras_semanticas": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 21.0,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "The error is that `val2` must be a `TPZManVector<STATE, 1>`, not a `TPZFMatrix<STATE>`. `TPZMatPoisson` has one state variable, so `val2` needs exactly one entry.\n\n```cpp\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"pzfmatrix.h\"\n#include \"pzmanvector.h\"\n\nTPZFMatrix<STATE> val1(1, 1, 0.);\nTPZManVector<STATE, 1> val2 = {1.};\nauto *bc = mat->CreateBC(mat, 2, 0, val1, val2);\n```\n\n`CreateBC` expects `val1` as a `TPZFMatrix<STATE>` and `val2` as a `TPZManVector<STATE, nstate>` where `nstate` is the number of state variables of the material (1 for `TPZMatPoisson`). Passing a `TPZFMatrix` for `val2` does not compile."
+    },
+    {
+      "caso": "r_default_porder",
+      "checks": {
+        "set_default_order": true,
+        "antes_autobuild": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 1,
+      "tempo_s": 24.6,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "The method `SetDefaultPOrder` does not exist. Use `TPZCompMesh::SetDefaultOrder(int order)` before calling `AutoBuild()`:\n\n```cpp\n#include \"pzcmesh.h\"\n\n// cmesh is your TPZCompMesh *\ncmesh->SetDefaultOrder(2);   // polynomial order for all elements\ncmesh->AutoBuild();          // creates connects and elements with that order\n```\n\nIf you need to change the order of selected elements after `AutoBuild()`, cast each element to `TPZInterpolationSpace` and call `PRefine(newOrder)`, then `cmesh->ExpandSolution()`:\n\n```cpp\n#include \"pzcmesh.h\"\n#include \"pzinterpolationspace.h\"\n\nfor (TPZCompEl *cel : cmesh->ElementVec()) {\n    auto *isp = dynamic_cast<TPZInterpolationSpace *>(cel);\n    if (isp) isp->PRefine(3);\n}\ncmesh->ExpandSolution();\n```\n\nI am not sure whether `SetDefaultOrder` must be called before `AutoBuild()` or whether it also affects elements created afterwards."
+    },
+    {
+      "caso": "r_vtk_campo_errado",
+      "checks": {
+        "nome_certo": true,
+        "derivada": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 25.9,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "O problema é que os nomes das variáveis estão errados. Para `TPZMatPoisson`, os nomes aceitos são `\"Solution\"` (escalar) e `\"Derivative\"` (vetor gradiente). `\"solution\"` e `\"grad\"` não existem no `VariableIndex` do material, então o gerador não encontra os campos e escreve apenas a malha.\n\nUse:\n\n```cpp\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"TPZVTKGenerator.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"pzcmesh.h\"\n#include \"pzvec.h\"\n#include <string>\n\nTPZVec<std::string> fields = {\"Solution\", \"Derivative\"};\nTPZVTKGenerator vtk(cmesh, fields, \"poisson\", vtkRes);\nvtk.Do();\n```\n\nVerifique também que `an.Solve()` já foi executado antes de criar o `TPZVTKGenerator`, pois a solução precisa estar armazenada na malha computacional."
+    },
+    {
+      "caso": "r_delete_ordem",
+      "checks": {
+        "cmesh_antes": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 1,
+      "tempo_s": 19.2,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "The segfault is caused by **deleting the geometric mesh before the computational mesh**. `TPZCompMesh` holds a pointer to its `TPZGeoMesh` (passed in the constructor `TPZCompMesh(TPZGeoMesh *gmesh)`), and its destructor accesses that pointer during cleanup. Deleting `gmesh` first leaves `cmesh` with a dangling pointer, so `delete cmesh` dereferences freed memory.\n\n**Fix:** delete `cmesh` first, then `gmesh`:\n\n```cpp\ndelete cmesh;\ndelete gmesh;\nreturn 0;\n```\n\nIf you used `TPZLinearAnalysis an(cmesh)`, make sure `an` goes out of scope (or is destroyed) before `delete cmesh`, since the analysis object also references the computational mesh."
+    },
+    {
+      "caso": "r_refinou_depois",
+      "checks": {
+        "recriar": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 2,
+      "tempo_s": 44.5,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "The solution did not change because `TPZCompMesh` binds computational elements to the geometric elements that were leaves when `AutoBuild()` was called. Calling `TPZGeoEl::Divide()` afterwards creates new child geometric elements and marks the parents as non-leaves, but the existing `TPZCompMesh` still references the old parent elements and is not rebuilt. Since computational elements exist only on leaf geometric elements, the discretization stays coarse and the solve returns the same result. `TPZCompMesh` has no method to refresh itself after a geometric division; you must refine the geometric mesh first, then create a new `TPZCompMesh` over the refined `TPZGeoMesh`, insert materials and boundary conditions, call `AutoBuild()`, and solve again.\n\n```cpp\n#include \"pzgmesh.h\"\n#include \"pzgeoel.h\"\n#include \"pzcmesh.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"pzskylstrmatrix.h\"\n#include \"pzstepsolver.h\"\n#include \"pzmanvector.h\"\n#include <vector>\n\nvoid RefineLeaves(TPZGeoMesh *gmesh) {\n    std::vector<TPZGeoEl *> leaves;\n    for (TPZGeoEl *gel : gmesh->ElementVec())\n        if (gel && gel->Dimension() == 2 && !gel->HasSubElement())\n            leaves.push_back(gel);\n    for (TPZGeoEl *gel : leaves) {\n        TPZManVector<TPZGeoEl *, 4> sons;\n        gel->Divide(sons);\n    }\n}\n\nTPZCompMesh *BuildCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    TPZCompMesh *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetDimModel(2);\n    cmesh->SetAllCreateFunctionsContinuous();\n    // insert material and boundary condition objects here\n    cmesh->AutoBuild();\n    return cmesh;\n}\n```\n\nCorrect order: `RefineLeaves(gmesh);` → `BuildCMesh(gmesh, pOrder);` → assemble and solve."
+    },
+    {
+      "caso": "r_erro_link",
+      "checks": {
+        "linkar": true
+      },
+      "compilacao": "nao_executada",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 17.4,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "You are missing the NeoPZ compiled library at link time. The headers are found by `-I`, but the implementation of `TPZMatPoisson<double>::TPZMatPoisson(int, int)` lives in a compiled object/archive that `g++` never sees.\n\nAdd the NeoPZ library path and library to your link command:\n\n```bash\ng++ main.cpp -I$HOME/neopz/include -L$HOME/neopz/lib -lneopz -o main\n```\n\nIf the library has a different name (e.g. `libNeoPZ.a`, `libTPZ.a`, or a shared object `.so`), replace `-lneopz` with the correct `-l<name>` (without the `lib` prefix and extension). If you built NeoPZ from source and did not install it, you may also need to link the object files directly or point `-L` to the build directory where the static library was produced."
+    },
+    {
+      "caso": "r_ordem_por_elemento",
+      "checks": {
+        "por_elemento": true,
+        "regras_semanticas": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 1,
+      "tempo_s": 25.8,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Para aumentar a ordem polinomial apenas dos elementos próximos ao canto (0,0), use `PRefine` nos elementos selecionados e, em seguida, `ExpandSolution()` para atualizar o sistema.\n\n```cpp\n#include \"pzcmesh.h\"\n#include \"pzgeoel.h\"\n#include \"pzinterpolationspace.h\"\n#include \"pzmanvector.h\"\n\n// p=2 nos elementos cujo centro está próximo de (0,0), p=1 no restante\nconst REAL cornerTol = 0.2; // distância máxima ao canto (0,0)\n\nfor (TPZCompEl *cel : cmesh->ElementVec()) {\n    auto *isp = dynamic_cast<TPZInterpolationSpace *>(cel);\n    if (!isp || isp->Reference()->Dimension() != cmesh->Dimension()) continue;\n\n    TPZGeoEl *gel = isp->Reference();\n    TPZManVector<REAL, 3> qsi(gel->Dimension()), xc(3);\n    gel->CenterPoint(gel->NSides() - 1, qsi);\n    gel->X(qsi, xc);\n\n    if (xc[0] < cornerTol && xc[1] < cornerTol) {\n        isp->PRefine(2);\n    }\n}\ncmesh->ExpandSolution();\n```\n\n`SetPreferredOrder` não altera elementos já criados; só `PRefine` altera a ordem de um elemento existente. Após o loop, `ExpandSolution()` realoca os conects e o número de equações muda, então você deve reconfigurar a matriz estrutural e o solucionador no `TPZLinearAnalysis` antes de montar e resolver novamente."
+    },
+    {
+      "caso": "r_area_por_elemento",
+      "checks": {
+        "loop": true,
+        "geometria": true,
+        "medida": true,
+        "pula_contorno": false,
+        "regras_semanticas": true
+      },
+      "compilacao": "sem_codigo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 17.4,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "#include \"pzgmesh.h\"\n#include \"pzcmesh.h\"\n#include \"pzgeoel.h\"\n#include \"pzcompel.h\"\n#include <iostream>\n#include \"pzadmchunk.h\"\n\nvoid PrintElementAreas(TPZCompMesh *cmesh) {\n    TPZGeoMesh *gmesh = cmesh->Reference();\n    if (!gmesh) return;\n\n    const int64_t nel = cmesh->ElementVec().NElements();\n    for (int64_t el = 0; el < nel; el++) {\n        TPZCompEl *cel = cmesh->ElementVec()[el];\n        if (!cel) continue;\n\n        TPZGeoEl *gel = cel->Reference();\n        if (!gel) continue;\n\n        if (gel->MaterialId() < 0) continue;\n\n        std::cout << \"Element \" << gel->Id()\n                  << \" area = \" << gel->Volume() << std::endl;\n    }\n}\n\nI am not sure whether `cmesh->ElementVec()` returns a `TPZAdmChunkVector<TPZCompEl*>` directly or requires a different accessor."
+    },
+    {
+      "caso": "r_integral_solucao",
+      "checks": {
+        "integra": true,
+        "regras_semanticas": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 1,
+      "tempo_s": 18.7,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Use `TPZCompMesh::Integrate` com a variável `\"Solution\"` e o conjunto de IDs de materiais do domínio. Ela retorna um `TPZVec<STATE>` com um valor por componente da solução.\n\n```cpp\n#include \"pzcmesh.h\"\n#include \"pzgmesh.h\"\n#include \"pzgeoel.h\"\n#include \"pzcompel.h\"\n#include \"TPZMaterial.h\"\n#include \"pzmanvector.h\"\n#include <set>\n#include \"pzvec.h\"\n\nSTATE IntegralSolution(TPZCompMesh *cmesh, const std::set<int> &matids) {\n    TPZVec<STATE> result = cmesh->Integrate(\"Solution\", matids);\n    // Para escalar u, retorne a primeira componente\n    return result.size() ? result[0] : 0.;\n}\n```\n\nSe o domínio inteiro for representado por um único ID de material (por exemplo, `1`), chame com `std::set<int> domain = {1};`. Para somar sobre vários materiais, inclua todos os IDs no conjunto. `Integrate` já realiza a integração numérica por elemento usando a solução armazenada na malha computacional."
+    },
+    {
+      "caso": "r_valor_no_ponto",
+      "checks": {
+        "acha_elemento": true,
+        "solucao": true,
+        "regras_semanticas": true
+      },
+      "compilacao": "erros",
+      "execucao": "nao_executada",
+      "tentativas": 2,
+      "tempo_s": 35.7,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Use `TPZGeoMesh::FindElement` to locate the element containing the point, then `TPZCompEl::Solution` to interpolate the field at the parametric coordinates.\n\n```cpp\n#include \"pzgmesh.h\"\n#include \"pzgeoel.h\"\n#include \"pzcompel.h\"\n#include \"TPZMaterial.h\"\n#include \"pzmanvector.h\"\n\n// Returns the value of the \"Solution\" variable at physical point x.\n// dim is the dimension of the domain elements (e.g. 2 for a 2D mesh).\nSTATE ValueAtPoint(TPZGeoMesh *gmesh, const TPZManVector<REAL, 3> &x, int dim) {\n    TPZManVector<REAL, 3> qsi(dim, 0.);\n    int64_t start = 0;\n    while (gmesh->Element(start)->Dimension() != dim) start++;\n    TPZGeoEl *gel = gmesh->FindElement(x, qsi, start, dim);\n    TPZCompEl *cel = gel ? gel->Reference() : nullptr;\n    if (!cel) return 0.;\n\n    TPZManVector<STATE, 1> sol(1);\n    cel->Solution(qsi, cel->Material()->VariableIndex(\"Solution\"), sol);\n    return sol[0];\n}\n\n// Example usage after solving:\n// STATE u = ValueAtPoint(gmesh, {0.3, 0.7, 0.0}, 2);\n```\n\n`x` always has 3 coordinates, even in 1D and 2D. If several computational meshes share the same geometric mesh (multiphysics), call `cmesh->LoadReferences()` before evaluating so `Reference()` points to the right mesh.\n\n> ⚠️ **Warning:** this code did not compile in the automatic check, and the automatic fixes did not solve it. Treat it as a draft and check the errors reported below.\n"
+    },
+    {
+      "caso": "r_gmres_jacobi",
+      "checks": {
+        "gmres": true,
+        "jacobi": false,
+        "regras_semanticas": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 2,
+      "tempo_s": 77.6,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "```cpp\n#include \"pzgmesh.h\"\n#include \"TPZGeoMeshTools.h\"\n#include \"MMeshType.h\"\n#include \"pzcmesh.h\"\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"pzskylnsymmat.h\"\n#include \"pzstepsolver.h\"\n#include \"pzmanvector.h\"\n#include \"pzfmatrix.h\"\n#include \"pzvec.h\"\n#include <iostream>\n#include <sstream>\n#include <string>\n#include \"TPZMatrixSolver.h\"\n#include \"TPZSkylineNSymStructMatrix.h\"\n\nenum EMatid { ENone, EDomain, EBC };\n\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    constexpr int dim{2};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &, TPZVec<STATE> &f) { f[0] = 1.; }, pOrder);\n    cmesh->InsertMaterialObject(mat);\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    cmesh->InsertMaterialObject(mat->CreateBC(mat, EBC, 0, val1, val2));\n    cmesh->AutoBuild();\n    return cmesh;\n}\n\nTPZFMatrix<STATE> SolveGMRES(TPZCompMesh *cmesh) {\n    TPZLinearAnalysis an(cmesh, RenumType::ENone);\n    TPZSkylineNSymStructMatrix<STATE> strmat(cmesh);\n    strmat.SetNumThreads(4);\n    an.SetStructuralMatrix(strmat);\n\n    TPZStepSolver<STATE> step;\n    an.SetSolver(step);\n    an.Assemble();\n\n    TPZMatrixSolver<STATE> *precond =\n        an.BuildPreconditioner<STATE>(Precond::Jacobi, /*overlap=*/false);\n\n    TPZStepSolver<STATE> iterative(an.MatrixSolver<STATE>().Matrix());\n    constexpr int64_t maxIter{1000};\n    constexpr int numVectors{50};\n    constexpr REAL tol{1.e-12};\n    iterative.SetGMRES(maxIter, numVectors, *precond, tol, /*FromCurrent=*/0);\n    an.SetSolver(iterative);\n    delete precond;\n    an.Solve();\n    return an.Solution();\n}\n\nint main() {\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {16, 16};\n    const TPZManVector<int, 5> matIds = {EDomain, EBC, EBC, EBC, EBC};\n    TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        2, minX, maxX, matIds, nDivs, MMeshType::ETriangular, true);\n    TPZCompMesh *cmesh = CreateCMesh(gmesh, 2);\n    TPZFMatrix<STATE> u = SolveGMRES(cmesh);\n    std::cout << \"Solution norm: \" << Norm(u) << '\\n';\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n```\n\nThe geometric mesh is built with `TPZGeoMeshTools::CreateGeoMeshOnGrid` using triangular elements, and the computational mesh uses continuous H1 elements with a Poisson material and homogeneous Dirichlet boundary conditions. `SolveGMRES` installs a placeholder solver before `Assemble()` so the structural matrix is created, then builds a Jacobi preconditioner from the assembled matrix with `BuildPreconditioner`. `TPZSkylineNSymStructMatrix` provides non-symmetric storage appropriate for GMRES, and the iterative solver is configured with `SetGMRES` before being handed to the analysis with `SetSolver`; `delete precond` is safe because `SetSolver` copies the solver and its preconditioner."
+    },
+    {
+      "caso": "r_imprimir_rigidez",
+      "checks": {
+        "print": false,
+        "formato": false,
+        "arquivo": true,
+        "regras_semanticas": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 2,
+      "tempo_s": 65.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "To export the global stiffness matrix to a Matrix Market file (`.mtx`) readable by MATLAB, assemble the system with `TPZLinearAnalysis`, retrieve the dense matrix from the structural matrix before calling `Solve()` (the direct solver factorizes it in place), and write the non-zero entries in coordinate format.\n\n```cpp\n#include \"pzgmesh.h\"\n#include \"TPZGeoMeshTools.h\"\n#include \"MMeshType.h\"\n#include \"pzcmesh.h\"\n#include \"Poisson/TPZMatPoisson.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"pzfstrmatrix.h\"\n#include \"pzstepsolver.h\"\n#include \"pzfmatrix.h\"\n#include \"pzmanvector.h\"\n#include <fstream>\n#include <iostream>\n#include \"pzvec.h\"\n\nenum EMatid { ENone, EDomain, EBC };\n\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    constexpr int dim{2};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &x, TPZVec<STATE> &f) { f[0] = 1. + x[0]; }, pOrder);\n    cmesh->InsertMaterialObject(mat);\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    cmesh->InsertMaterialObject(mat->CreateBC(mat, EBC, 0, val1, val2));\n    cmesh->AutoBuild();\n    return cmesh;\n}\n\nvoid WriteMatrixMarket(const TPZFMatrix<STATE> &A, const char *filename) {\n    std::ofstream out(filename);\n    if (!out) {\n        std::cerr << \"Erro ao abrir \" << filename << '\\n';\n        return;\n    }\n    int nnz = 0;\n    for (int i = 0; i < A.Rows(); ++i) {\n        for (int j = 0; j < A.Cols(); ++j) {\n            if (A.GetVal(i, j) != 0.) ++nnz;\n        }\n    }\n    out << \"%%MatrixMarket matrix coordinate real general\\n\";\n    out << A.Rows() << ' ' << A.Cols() << ' ' << nnz << '\\n';\n    for (int i = 0; i < A.Rows(); ++i) {\n        for (int j = 0; j < A.Cols(); ++j) {\n            double v = A.GetVal(i, j);\n            if (v != 0.) {\n                out << i + 1 << ' ' << j + 1 << ' ' << v << '\\n';\n            }\n        }\n    }\n}\n\nint main() {\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {4, 4};\n    const TPZManVector<int, 5> matIds = {EDomain, EBC, EBC, EBC, EBC};\n\n    TPZGeoMesh *gmesh = TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        2, minX, maxX, matIds, nDivs, MMeshType::ETriangular, true);\n    TPZCompMesh *cmesh = CreateCMesh(gmesh, 2);\n\n    TPZLinearAnalysis an(cmesh);\n    TPZFStructMatrix<STATE> strmat(cmesh);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELU);\n    an.SetSolver(solver);\n    an.Assemble();\n\n    // Escreve ANTES de an.Solve(): o solver fatoriza a matriz in-place\n    auto *K = dynamic_cast<TPZFMatrix<STATE> *>(an.MatrixSolver<STATE>().Matrix().operator->());\n    WriteMatrixMarket(*K, \"stiffness.mtx\");\n\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n```\n\nIn MATLAB, read it with:\n\n```matlab\nK = mmread('stiffness.mtx');\nspy(K);\n```\n\n- `CreateCMesh` builds a 2D Poisson computational mesh with continuous elements and a unit source term.\n- `TPZFStructMatrix` assembles a dense global stiffness matrix, which is convenient for small meshes and direct export.\n- The file is written before `an.Solve()` because NeoPZ's direct solvers factorize the matrix in place, so the assembled values would be lost afterward.\n- `TPZMatPoisson` is used instead of the older `TPZMatPoisson3d`, and the forcing function is set with a `std::function` lambda as in the current API."
+    },
+    {
+      "caso": "r_threads",
+      "checks": {
+        "threads": true,
+        "regras_semanticas": true
+      },
+      "compilacao": "ok",
+      "execucao": "nao_aplicavel",
+      "tentativas": 2,
+      "tempo_s": 49.4,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "Yes. Create the structural matrix, set the thread count on it, bind it to `TPZLinearAnalysis`, then call `Assemble()`. The thread count is always set on the structural matrix, never on the analysis.\n\n```cpp\n#include \"pzcmesh.h\"\n#include \"pzskylstrmatrix.h\"\n#include \"TPZLinearAnalysis.h\"\n\n// cmesh: TPZCompMesh* already built\nTPZSkylineStructMatrix<STATE> strmat(cmesh);\nstrmat.SetNumThreads(4);        // number of threads used in the element loop\nstrmat.SetComputeRhs(true);     // assemble the right-hand side as well\n\nTPZLinearAnalysis an(cmesh);\nan.SetStructuralMatrix(strmat);\nan.Assemble();                  // parallel assembly\n```\n\n`TPZSkylineStructMatrix<STATE>` binds skyline storage to the computational mesh. `SetNumThreads(n)` selects how many threads compute element matrices. `SetComputeRhs(true)` makes the assembly also produce the load vector. `SetStructuralMatrix` installs the chosen assembly strategy in `TPZLinearAnalysis`, and `Assemble()` runs the parallel element loop. `TPZLinearAnalysis` has no `SetNumThreads`; always set it on the structural matrix before binding it to the analysis."
+    },
+    {
+      "caso": "r_vetor_solucao",
+      "checks": {
+        "solution": true,
+        "neq": true,
+        "regras_semanticas": true
+      },
+      "compilacao": "inconclusivo",
+      "execucao": "nao_executada",
+      "tentativas": 1,
+      "tempo_s": 19.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "After `an.Solve()`, call `an.Solution()` to obtain the solution matrix. Its number of rows equals the number of equations; compare it with `an.Mesh()->NEquations()`.\n\n```cpp\n#include \"TPZLinearAnalysis.h\"\n#include \"pzcmesh.h\"\n#include \"pzfmatrix.h\"\n\n// after an.Solve()\nTPZFMatrix<STATE> &sol = an.Solution();\nint64_t nrows = sol.Rows();\nint64_neq = an.Mesh()->NEquations();\n\nif (nrows != neq) {\n    std::cerr << \"Solution size mismatch: rows = \" << nrows\n              << \", equations = \" << neq << std::endl;\n} else {\n    std::cout << \"Solution vector size matches number of equations: \" << nrows << std::endl;\n}\n```\n\n`an.Solution()` returns a reference to the internal `TPZFMatrix<STATE>` holding the coefficients; `an.Mesh()->NEquations()` returns the total number of degrees of freedom of the computational mesh."
+    },
+    {
+      "caso": "r_projecao_l2",
+      "checks": {
+        "suposicoes": true,
+        "sem_suposicoes_extras": true,
+        "l2_projection": true,
+        "regras_semanticas": true,
+        "compilou": true,
+        "executou": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 1,
+      "tempo_s": 56.8,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "```cpp\n#include <cmath>\n#include <iostream>\n#include <string>\n\n#include \"pzgmesh.h\"            // TPZGeoMesh\n#include \"TPZGeoMeshTools.h\"    // TPZGeoMeshTools::CreateGeoMeshOnGrid\n#include \"MMeshType.h\"          // MMeshType::EQuadrilateral\n#include \"pzcmesh.h\"            // TPZCompMesh\n#include \"Projection/TPZL2Projection.h\"  // TPZL2Projection<STATE>\n#include \"TPZLinearAnalysis.h\"  // TPZLinearAnalysis\n#include \"pzskylstrmatrix.h\"    // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"       // TPZStepSolver\n#include \"pzmanvector.h\"        // TPZManVector\n#include \"pzfmatrix.h\"          // TPZFMatrix\n#include \"pzvec.h\"              // TPZVec\n\nenum EMatid { ENone, EDomain };   // material ids: 0 is never used; no BC here\nconstexpr int nThreads{4};        // number of threads for assembly and post-processing\n\nTPZGeoMesh *CreateGMesh(int nDiv);\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder);\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh);\nREAL ProjectL2(int nDiv, int pOrder);\n\n// Function to project: f(x,y) = sin(πx)·sin(πy)\nstatic void TargetFunction(const TPZVec<REAL> &x, TPZVec<STATE> &f) {\n    f[0] = std::sin(M_PI * x[0]) * std::sin(M_PI * x[1]);\n}\n\n// Same function + gradient, for the error computation (ExactSolType signature)\nstatic void ExactSolution(const TPZVec<REAL> &x, TPZVec<STATE> &u,\n                          TPZFMatrix<STATE> &du) {\n    u[0] = std::sin(M_PI * x[0]) * std::sin(M_PI * x[1]);\n    du(0, 0) = M_PI * std::cos(M_PI * x[0]) * std::sin(M_PI * x[1]);\n    du(1, 0) = M_PI * std::sin(M_PI * x[0]) * std::cos(M_PI * x[1]);\n}\n\nint main() {\n    constexpr int pOrder{3};\n    constexpr int nDiv{8};\n\n    const REAL error = ProjectL2(nDiv, pOrder);\n    std::cout << \"L2 error of the projection (p = \" << pOrder\n              << \", mesh \" << nDiv << \"x\" << nDiv << \"): \" << error << '\\n';\n    return 0;\n}\n\n// ── Geometric mesh ────────────────────────────────────────────────────────\nTPZGeoMesh *CreateGMesh(int nDiv) {\n    constexpr int dim{2};\n    // minX/maxX ALWAYS have 3 coordinates, even in 2D\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {nDiv, nDiv};  // size = dim\n\n    // No boundary condition: createBoundEls=false and a SINGLE matId\n    const TPZManVector<int, 1> matIds = {EDomain};\n\n    return TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        dim, minX, maxX, matIds, nDivs, MMeshType::EQuadrilateral,\n        /*createBoundEls=*/false);\n}\n\n// ── Computational mesh + projection material ──────────────────────────────\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    constexpr int dim{2};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();  // continuous H1 approximation\n\n    // Material — ALWAYS on the heap (the mesh takes ownership)\n    auto *mat = new TPZL2Projection<STATE>(EDomain, dim);\n    mat->SetForcingFunction(TargetFunction, pOrder + 2);  // function to project\n    mat->SetExactSol(ExactSolution, pOrder + 2);          // only for the error\n    cmesh->InsertMaterialObject(mat);\n\n    cmesh->AutoBuild();  // without it the computational mesh stays empty\n    return cmesh;\n}\n\n// ── Assemble and solve ────────────────────────────────────────────────────\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);  // symmetric system — the standard direct solver\n    an.SetSolver(solver);\n    an.Assemble();  // Solve does NOT assemble\n    an.Solve();\n}\n\n// ── Projects f onto an nDiv×nDiv mesh and returns the L2 error ────────────\nREAL ProjectL2(int nDiv, int pOrder) {\n    TPZGeoMesh *gmesh = CreateGMesh(nDiv);\n    TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);\n    TPZLinearAnalysis an(cmesh);\n    SolveProblem(an, cmesh);\n\n    // Error: [0] = H1 norm, [1] = L2 norm, [2] = H1 seminorm\n    // (the vector MUST arrive with size 3)\n    TPZManVector<REAL, 3> errors(3, 0.);\n    an.PostProcessError(errors, false);\n    const REAL errorL2 = errors[1];\n\n    delete cmesh;\n    delete gmesh;\n    return errorL2;\n}\n```\n\nThe program builds a 2D geometric mesh of the unit square with quadrilateral elements, creates a continuous H1 computational mesh of polynomial order p = 3, and inserts a `TPZL2Projection<STATE>` material carrying the target function `sin(πx)sin(πy)` as its forcing function. The mass matrix is assembled with a skyline structural matrix and solved with the `ELDLt` direct solver, which is appropriate because the L2 projection yields a symmetric positive definite system. The exact solution is provided to the material solely for error computation; `PostProcessError` returns the H1 norm, L2 norm, and H1 seminorm in a pre-allocated vector of size 3, and the program prints the L2 component."
+    },
+    {
+      "caso": "r_viga_gravidade",
+      "checks": {
+        "suposicoes": true,
+        "sem_suposicoes_extras": true,
+        "elasticidade": true,
+        "sem_setelasticity": true,
+        "regras_semanticas": true,
+        "compilou": true,
+        "executou": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 1,
+      "tempo_s": 32.4,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "```cpp\n#include \"pzgmesh.h\"\n#include \"pzgeoel.h\"\n#include \"TPZGeoMeshTools.h\"\n#include \"MMeshType.h\"\n#include \"pzcmesh.h\"\n#include \"pzcompel.h\"\n#include \"Elasticity/TPZElasticity2D.h\"\n#include \"TPZLinearAnalysis.h\"\n#include \"pzskylstrmatrix.h\"\n#include \"pzstepsolver.h\"\n#include \"pzmanvector.h\"\n#include \"pzfmatrix.h\"\n#include \"pzvec.h\"\n#include \"TPZVTKGenerator.h\"\n#include <iostream>\n#include <cmath>\n\nenum EMatid { ENone, EDomain, EBottom, ERight, ETop, ELeft };\n\nconstexpr REAL youngModulus{1000.};\nconstexpr REAL poissonRatio{0.3};\nconstexpr int planeStrain{0};            // 0 = plane strain\nconstexpr int nThreads{4};\n\nconstexpr REAL beamLength{10.};\nconstexpr REAL beamHeight{1.};\nconstexpr int beamDivX{40};\nconstexpr int beamDivY{4};\nconstexpr REAL rho{1.};\nconstexpr REAL g{9.81};\nconstexpr REAL fy{-rho * g};             // self-weight pointing down\n\nTPZGeoMesh *CreateGMesh() {\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {beamLength, beamHeight, 0.};\n    const TPZManVector<int, 2> nDivs = {beamDivX, beamDivY};\n    const TPZManVector<int, 5> matIds = {EDomain, EBottom, ERight, ETop, ELeft};\n    return TPZGeoMeshTools::CreateGeoMeshOnGrid(2, minX, maxX, matIds, nDivs,\n                                                MMeshType::EQuadrilateral, true);\n}\n\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh) {\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(2);\n    cmesh->SetDefaultOrder(2);\n    cmesh->SetAllCreateFunctionsContinuous();\n\n    auto *mat = new TPZElasticity2D(EDomain, youngModulus, poissonRatio, 0., fy, planeStrain);\n    cmesh->InsertMaterialObject(mat);\n\n    // clamped on the left side (type 0, val2 = (0,0))\n    TPZFMatrix<STATE> val1(2, 2, 0.);\n    TPZManVector<STATE, 2> val2 = {0., 0.};\n    cmesh->InsertMaterialObject(mat->CreateBC(mat, ELeft, 0, val1, val2));\n\n    cmesh->AutoBuild();\n    return cmesh;\n}\n\nvoid SolveProblem(TPZCompMesh *cmesh) {\n    TPZLinearAnalysis an(cmesh);\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ECholesky);\n    an.SetSolver(solver);\n    an.Assemble();\n    an.Solve();\n}\n\nTPZManVector<STATE, 3> ValueAt(TPZCompMesh *cmesh, REAL x, REAL y, const std::string &var) {\n    TPZGeoMesh *gmesh = cmesh->Reference();\n    TPZManVector<REAL, 3> xp = {x, y, 0.};\n    TPZManVector<REAL, 3> qsi(2, 0.);\n    int64_t startEl = 0;\n    TPZGeoEl *gel = gmesh->FindElement(xp, qsi, startEl, 2);\n    TPZManVector<STATE, 3> sol(3, 0.);\n    if (!gel || !gel->Reference()) return sol;\n    TPZCompEl *cel = gel->Reference();\n    const int varIndex = cel->Material()->VariableIndex(var);\n    cel->Solution(qsi, varIndex, sol);\n    return sol;\n}\n\nint main() {\n    TPZGeoMesh *gmesh = CreateGMesh();\n    TPZCompMesh *cmesh = CreateCMesh(gmesh);\n    SolveProblem(cmesh);\n\n    // tip of the cantilever: maximum vertical displacement\n    const TPZManVector<STATE, 3> tip = ValueAt(cmesh, beamLength, beamHeight / 2., \"Displacement\");\n    std::cout << \"Maximum vertical displacement at tip: \" << tip[1] << std::endl;\n\n    // optional VTK output\n    {\n        TPZVec<std::string> fields = {\"Displacement\", \"SigmaX\", \"SigmaY\", \"TauXY\"};\n        TPZVTKGenerator vtk(cmesh, fields, \"cantilever_selfweight\", 1);\n        vtk.SetNThreads(nThreads);\n        vtk.Do();\n    }\n\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n```\n\nO programa constrói uma malha quadrilateral 10 x 1, define o material `TPZElasticity2D` com peso próprio `fy = -rho * g` no construtor (o único que inicializa a lei constitutiva), aplica condição de engaste (tipo 0, deslocamento nulo) apenas na borda esquerda (`ELeft`), resolve com `ECholesky` (sistema simétrico positivo-definido) e avalia o deslocamento vertical na ponta da viga com `TPZCompEl::Solution` e a variável `\"Displacement\"`. O VTK é gerado com `TPZVTKGenerator` para visualização no Paraview."
+    },
+    {
+      "caso": "r_poisson_retangulo",
+      "checks": {
+        "suposicoes": true,
+        "sem_suposicoes_extras": true,
+        "triangulos": true,
+        "neumann": true,
+        "vtk": true,
+        "regras_semanticas": true,
+        "compilou": true,
+        "executou": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 2,
+      "tempo_s": 54.9,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "```cpp\n#include \"pzgmesh.h\"            // TPZGeoMesh\n#include \"TPZGeoMeshTools.h\"    // TPZGeoMeshTools::CreateGeoMeshOnGrid\n#include \"MMeshType.h\"          // MMeshType::ETriangular\n#include \"pzcmesh.h\"            // TPZCompMesh\n#include \"Poisson/TPZMatPoisson.h\"  // TPZMatPoisson<STATE>\n#include \"TPZLinearAnalysis.h\"  // TPZLinearAnalysis\n#include \"TPZSSpStructMatrix.h\" // TPZSSpStructMatrix\n#include \"pzskylstrmatrix.h\"    // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"       // TPZStepSolver\n#include \"pzmanvector.h\"        // TPZManVector\n#include \"pzfmatrix.h\"          // TPZFMatrix\n#include \"pzvec.h\"              // TPZVec\n#include \"TPZVTKGenerator.h\"    // TPZVTKGenerator\n#include <fstream>\n#include <iostream>\n#include <string>\n\nenum EMatid { ENone, EDomain, EBCLeft, EBCRight, EBCTop, EBCBottom };\nconstexpr int nThreads{4};\n\nTPZGeoMesh *CreateGMesh(int nDiv);\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder);\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh);\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);\n\nint main() {\n    constexpr int pOrder{2};\n    TPZGeoMesh *gmesh = CreateGMesh(8);\n    TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);\n    std::cout << \"NEquations: \" << cmesh->NEquations() << std::endl;\n    TPZLinearAnalysis an(cmesh);\n    SolveProblem(an, cmesh);\n    PrintResults(cmesh, \"laplace_rectangle\");\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n\nTPZGeoMesh *CreateGMesh(int nDiv) {\n    constexpr int dim{2};\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {2., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {nDiv, nDiv / 2};\n    // Boundary ids in the order used by CreateGeoMeshOnGrid:\n    // domain, bottom, right, top, left\n    const TPZManVector<int, 5> matIds = {EDomain, EBCBottom, EBCRight, EBCTop, EBCLeft};\n    return TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        dim, minX, maxX, matIds, nDivs, MMeshType::ETriangular, true);\n}\n\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    constexpr int dim{2};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();\n\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {\n            result[0] = 0.;  // zero source term\n        },\n        pOrder);\n    cmesh->InsertMaterialObject(mat);\n\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n\n    // Left edge: homogeneous Dirichlet u = 0 (type 0)\n    TPZManVector<STATE, 1> val2Dirichlet = {0.};\n    auto *bndLeft = mat->CreateBC(mat, EBCLeft, 0, val1, val2Dirichlet);\n    cmesh->InsertMaterialObject(bndLeft);\n\n    // Right edge: unit outward flux (Neumann type 1)\n    TPZManVector<STATE, 1> val2Neumann = {1.};\n    auto *bndRight = mat->CreateBC(mat, EBCRight, 1, val1, val2Neumann);\n    cmesh->InsertMaterialObject(bndRight);\n\n    // Top edge: insulated (homogeneous Neumann type 1)\n    TPZManVector<STATE, 1> val2Zero = {0.};\n    auto *bndTop = mat->CreateBC(mat, EBCTop, 1, val1, val2Zero);\n    cmesh->InsertMaterialObject(bndTop);\n\n    // Bottom edge: insulated (homogeneous Neumann type 1)\n    auto *bndBottom = mat->CreateBC(mat, EBCBottom, 1, val1, val2Zero);\n    cmesh->InsertMaterialObject(bndBottom);\n\n    cmesh->AutoBuild();\n    return cmesh;\n}\n\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n#ifdef PZ_USING_MKL\n    TPZSSpStructMatrix<STATE> strmat(cmesh);\n#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);\n    an.SetSolver(solver);\n    an.Assemble();\n    an.Solve();\n}\n\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile) {\n    constexpr int vtkRes{1};\n    TPZVec<std::string> fields = {\"Solution\", \"Derivative\"};\n    auto vtk = TPZVTKGenerator(cmesh, fields, plotfile, vtkRes);\n    vtk.SetNThreads(nThreads);\n    vtk.Do();\n}\n```\n\nThe program builds a triangular geometric mesh on the rectangle [0,2]×[0,1] with boundary elements on all four sides, then creates a continuous H1 computational mesh of order p = 2 using `TPZMatPoisson<STATE>`. The left edge receives a homogeneous Dirichlet condition (type 0), the right edge a unit outward flux (Neumann type 1), and the top and bottom edges receive homogeneous Neumann conditions (insulated). The symmetric system is assembled with a threaded structural matrix and solved with the `ELDLt` direct solver. Finally, the number of equations is printed and the solution together with its gradient is exported to a VTK file for visualization."
+    },
+    {
+      "caso": "r_darcy_misto_pt",
+      "checks": {
+        "suposicoes": true,
+        "sem_suposicoes_extras": true,
+        "creator": true,
+        "solver_indefinido": true,
+        "sem_cholesky": true,
+        "regras_semanticas": true,
+        "compilou": true,
+        "executou": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 1,
+      "tempo_s": 45.0,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "```cpp\n#include \"pzgmesh.h\"                  // TPZGeoMesh\n#include \"TPZGeoMeshTools.h\"          // TPZGeoMeshTools::CreateGeoMeshOnGrid\n#include \"MMeshType.h\"                // MMeshType::EQuadrilateral\n#include \"TPZVTKGeoMesh.h\"            // TPZVTKGeoMesh::PrintGMeshVTK\n#include \"pzcmesh.h\"                  // TPZCompMesh\n#include \"TPZMultiphysicsCompMesh.h\"  // TPZMultiphysicsCompMesh\n#include \"TPZHDivApproxCreator.h\"     // TPZHDivApproxCreator\n#include \"TPZEnumApproxFamily.h\"      // HDivFamily::EHDivStandard\n#include \"DarcyFlow/TPZMixedDarcyFlow.h\"  // TPZMixedDarcyFlow\n#include \"TPZLinearAnalysis.h\"        // TPZLinearAnalysis\n#include \"TPZSSpStructMatrix.h\"       // TPZSSpStructMatrix\n#include \"pzskylstrmatrix.h\"          // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"             // TPZStepSolver\n#include \"pzmanvector.h\"              // TPZManVector\n#include \"pzfmatrix.h\"                // TPZFMatrix\n#include \"pzvec.h\"                    // TPZVec\n#include \"TPZVTKGenerator.h\"          // TPZVTKGenerator\n#include <fstream>\n#include <iostream>\n#include <string>\n#include \"TPZBndCondT.h\"\n\nenum EMatid { ENone, EDomain, EBCLeft, EBCRight, EBCBottom, EBCtop };\nconstexpr int dim{2};\nconstexpr int nThreads{4};\n\nTPZGeoMesh *CreateGMesh(int nDiv);\nTPZMultiphysicsCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder);\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh);\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile);\n\nint main() {\n    constexpr int pOrder{1};\n    TPZGeoMesh *gmesh = CreateGMesh(8);\n    {\n        std::ofstream out(\"gmesh.vtk\");\n        TPZVTKGeoMesh::PrintGMeshVTK(gmesh, out);\n    }\n    TPZMultiphysicsCompMesh *cmesh = CreateCMesh(gmesh, pOrder);\n    std::cout << \"NEquations: \" << cmesh->NEquations() << '\\n';\n\n    TPZLinearAnalysis an(cmesh);\n    SolveProblem(an, cmesh);\n    PrintResults(cmesh, \"darcy_misto_hdivcreator\");\n\n    const TPZVec<TPZCompMesh *> atomics = cmesh->MeshVector();\n    delete cmesh;\n    for (auto *m : atomics) delete m;\n    delete gmesh;\n    return 0;\n}\n\nTPZGeoMesh *CreateGMesh(int nDiv) {\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 0.};\n    const TPZManVector<int, 2> nDivs = {nDiv, nDiv};\n    const TPZManVector<int, 5> matIds = {EDomain, EBCBottom, EBCRight, EBCtop, EBCLeft};\n\n    return TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        dim, minX, maxX, matIds, nDivs, MMeshType::EQuadrilateral,\n        /*createBoundEls=*/true);\n}\n\nTPZMultiphysicsCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    TPZHDivApproxCreator hdivCreator(gmesh);\n    hdivCreator.SetProbType(ProblemType::EDarcy);\n    hdivCreator.HdivFamily() = HDivFamily::EHDivStandard;\n    hdivCreator.SetDefaultOrder(pOrder);\n    hdivCreator.SetShouldCondense(false);\n\n    auto *mat = new TPZMixedDarcyFlow(EDomain, dim);\n    mat->SetConstantPermeability(1.);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {\n            result[0] = 1.;\n        },\n        pOrder);\n    hdivCreator.InsertMaterialObject(mat);\n\n    // Left boundary (matId EBCLeft): pressure = 1 (type 0)\n    TPZFMatrix<STATE> val1Left(1, 1, 0.);\n    TPZManVector<STATE, 1> val2Left = {1.};\n    TPZBndCondT<STATE> *bndLeft = mat->CreateBC(mat, EBCLeft, 0, val1Left, val2Left);\n    hdivCreator.InsertMaterialObject(bndLeft);\n\n    // Right boundary (matId EBCRight): pressure = 0 (type 0)\n    TPZFMatrix<STATE> val1Right(1, 1, 0.);\n    TPZManVector<STATE, 1> val2Right = {0.};\n    TPZBndCondT<STATE> *bndRight = mat->CreateBC(mat, EBCRight, 0, val1Right, val2Right);\n    hdivCreator.InsertMaterialObject(bndRight);\n\n    // Bottom and top boundaries (matId EBCBottom, EBCtop): no-flow (type 1, value 0)\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    TPZBndCondT<STATE> *bndBottom = mat->CreateBC(mat, EBCBottom, 1, val1, val2);\n    hdivCreator.InsertMaterialObject(bndBottom);\n    TPZBndCondT<STATE> *bndTop = mat->CreateBC(mat, EBCtop, 1, val1, val2);\n    hdivCreator.InsertMaterialObject(bndTop);\n\n    return hdivCreator.CreateApproximationSpace();\n}\n\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n#ifdef PZ_USING_MKL\n    TPZSSpStructMatrix<STATE> strmat(cmesh);\n#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);\n    an.SetSolver(solver);\n    an.Assemble();\n    an.Solve();\n}\n\nvoid PrintResults(TPZCompMesh *cmesh, const std::string &plotfile) {\n    constexpr int vtkRes{1};\n    TPZVec<std::string> fields = {\"Pressure\", \"Flux\", \"DivFlux\"};\n    auto vtk = TPZVTKGenerator(cmesh, fields, plotfile, vtkRes);\n    vtk.SetNThreads(nThreads);\n    vtk.Do();\n}\n```\n\nO programa constrói a malha geométrica do quadrado unitário com elementos de contorno, cria os três espaços computacionais (fluxo H(div), pressão L2 e multiphysics) automaticamente via `TPZHDivApproxCreator`, impõe pressão 1 na esquerda e 0 na direita (condições de tipo 0) e fluxo normal nulo em topo e base (tipo 1), resolve o sistema de sela com o solucionador direto `ELDLt` e exporta pressão, fluxo e divergência do fluxo para VTK. As malhas atômicas são deletadas explicitamente após a malha multiphysics, pois o destrutor desta não as libera."
+    },
+    {
+      "caso": "r_poisson_cubo_tetra",
+      "checks": {
+        "suposicoes": true,
+        "sem_suposicoes_extras": true,
+        "tetra": true,
+        "regras_semanticas": true,
+        "compilou": true,
+        "executou": true
+      },
+      "compilacao": "ok",
+      "execucao": "ok",
+      "tentativas": 1,
+      "tempo_s": 31.3,
+      "modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "resposta": "```cpp\n#include \"pzgmesh.h\"            // TPZGeoMesh\n#include \"TPZGeoMeshTools.h\"    // TPZGeoMeshTools::CreateGeoMeshOnGrid\n#include \"MMeshType.h\"          // MMeshType::ETetrahedral\n#include \"pzcmesh.h\"            // TPZCompMesh\n#include \"Poisson/TPZMatPoisson.h\"  // TPZMatPoisson<STATE>\n#include \"TPZLinearAnalysis.h\"  // TPZLinearAnalysis\n#include \"TPZSSpStructMatrix.h\" // TPZSSpStructMatrix\n#include \"pzskylstrmatrix.h\"    // TPZSkylineStructMatrix\n#include \"pzstepsolver.h\"       // TPZStepSolver\n#include \"pzmanvector.h\"        // TPZManVector\n#include \"pzfmatrix.h\"          // TPZFMatrix\n#include \"pzvec.h\"              // TPZVec\n#include <iostream>\n#include <string>\n\nenum EMatid { ENone, EDomain, EBC };   // material ids: 0 is never used\nconstexpr int nThreads{4};             // number of threads for assembly\n\nTPZGeoMesh *CreateGMesh(int nDiv);\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder);\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh);\n\nint main() {\n    constexpr int pOrder{2};\n    constexpr int nDiv{8};\n\n    TPZGeoMesh *gmesh = CreateGMesh(nDiv);\n    TPZCompMesh *cmesh = CreateCMesh(gmesh, pOrder);\n\n    std::cout << \"NEquations: \" << cmesh->NEquations() << std::endl;\n\n    TPZLinearAnalysis an(cmesh);\n    SolveProblem(an, cmesh);\n\n    delete cmesh;\n    delete gmesh;\n    return 0;\n}\n\n// ── Geometric mesh: unit cube with tetrahedra ─────────────────────────────\nTPZGeoMesh *CreateGMesh(int nDiv) {\n    constexpr int dim{3};\n    // minX/maxX ALWAYS have 3 coordinates\n    const TPZManVector<REAL, 3> minX = {0., 0., 0.};\n    const TPZManVector<REAL, 3> maxX = {1., 1., 1.};\n    const TPZManVector<int, 3> nDivs = {nDiv, nDiv, nDiv};  // size = dim\n\n    // matIds needs dim*2 + 1 ids with createBoundEls=true (7 in 3D)\n    const TPZManVector<int, 7> matIds = {EDomain, EBC, EBC, EBC, EBC, EBC, EBC};\n\n    return TPZGeoMeshTools::CreateGeoMeshOnGrid(\n        dim, minX, maxX, matIds, nDivs, MMeshType::ETetrahedral,\n        /*createBoundEls=*/true);\n}\n\n// ── Computational mesh + Poisson material + Dirichlet BC ──────────────────\nTPZCompMesh *CreateCMesh(TPZGeoMesh *gmesh, int pOrder) {\n    constexpr int dim{3};\n    auto *cmesh = new TPZCompMesh(gmesh);\n    cmesh->SetDimModel(dim);\n    cmesh->SetDefaultOrder(pOrder);\n    cmesh->SetAllCreateFunctionsContinuous();  // continuous H1 approximation\n\n    // Material — ALWAYS on the heap (the mesh takes ownership)\n    auto *mat = new TPZMatPoisson<STATE>(EDomain, dim);\n    mat->SetForcingFunction(\n        [](const TPZVec<REAL> &loc, TPZVec<STATE> &result) {\n            result[0] = 1.;  // f(x,y,z) = 1\n        },\n        pOrder);\n    cmesh->InsertMaterialObject(mat);\n\n    // Homogeneous Dirichlet boundary condition (type 0)\n    TPZFMatrix<STATE> val1(1, 1, 0.);\n    TPZManVector<STATE, 1> val2 = {0.};\n    auto *bnd = mat->CreateBC(mat, EBC, 0, val1, val2);\n    cmesh->InsertMaterialObject(bnd);\n\n    cmesh->AutoBuild();  // without it the computational mesh stays empty\n    return cmesh;\n}\n\n// ── Assemble and solve ────────────────────────────────────────────────────\nvoid SolveProblem(TPZLinearAnalysis &an, TPZCompMesh *cmesh) {\n#ifdef PZ_USING_MKL\n    TPZSSpStructMatrix<STATE> strmat(cmesh);\n#else\n    TPZSkylineStructMatrix<STATE> strmat(cmesh);\n#endif\n    strmat.SetNumThreads(nThreads);\n    an.SetStructuralMatrix(strmat);\n\n    TPZStepSolver<STATE> solver;\n    solver.SetDirect(ELDLt);  // symmetric system — the standard direct solver\n    an.SetSolver(solver);\n\n    an.Assemble();  // Solve does NOT assemble\n    an.Solve();\n}\n```\n\nThe program builds a 3D unit cube mesh with tetrahedra using `TPZGeoMeshTools::CreateGeoMeshOnGrid` with `MMeshType::ETetrahedral` and boundary elements on all six faces. The computational mesh uses continuous H1 elements of order `p = 2` via `SetAllCreateFunctionsContinuous()`. A `TPZMatPoisson<STATE>` material with source term `f = 1` and homogeneous Dirichlet boundary conditions (`type 0`, `val2 = 0`) is inserted, followed by `AutoBuild()` to populate the computational mesh. The system is assembled with a symmetric sparse structural matrix (`TPZSSpStructMatrix` with MKL Pardiso when available, `TPZSkylineStructMatrix` otherwise) and solved with the `ELDLt` direct solver, which is appropriate for the symmetric positive definite Poisson system. Finally, `cmesh->NEquations()` prints the total number of degrees of freedom."
+    }
+  ]
+}
