@@ -102,6 +102,9 @@ MAX_RETRIES            = 2
 # Rodada 7: tentativas com thinking levaram ate 18 min e acabaram em resposta
 # vazia ou pior. Passado este limite a tentativa e abandonada e fica a melhor.
 THINKING_LIMITE_S      = float(__import__("os").environ.get("THINKING_LIMITE_S", "120"))
+# Retry com o modelo preciso (Kimi) quando a 1a tentativa do Fast falha na
+# validacao. Desligado por padrao (RETRY_PRECISO=1 liga); o Kimi leva minutos.
+RETRY_PRECISO_LIMITE_S = float(__import__("os").environ.get("RETRY_PRECISO_LIMITE_S", "480"))
 # Teto de tokens gerados por chamada. A maior resposta normal do eval tem ~13
 # mil caracteres (~3,5 mil tokens); o teto e folgado para caber o raciocinio do
 # thinking e so existe para cortar uma saida degenerada (rodada 8: 400 KB de

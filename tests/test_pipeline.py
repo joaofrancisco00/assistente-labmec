@@ -1964,6 +1964,30 @@ class TestEscalonamentoRetry(unittest.TestCase):
             pipeline.llm_cache._chave_llm(sel2),
         )
 
+    def test_retry_preciso_usa_o_kimi_so_na_tentativa_2(self):
+        llm_fast = self._criar_chat_openai_fast()
+        llm_fast.model_name = llm_fast.model
+        kimi = object()
+        env = {"RETRY_PRECISO": "1", "ESCALONAR_THINKING": "1", "NVIDIA_API_KEY": "x"}
+        with patch.dict("os.environ", env, clear=False), \
+             patch.object(pipeline, "_LLM_PRECISO_RETRY", None), \
+             patch.object(pipeline, "obter_llm", return_value=kimi) as obter, \
+             redirect_stdout(io.StringIO()):
+            sel1, _ = pipeline._selecionar_llm_tentativa(llm_fast, 1, False, [])
+            sel2, _ = pipeline._selecionar_llm_tentativa(llm_fast, 2, False, [])
+            sel3, _ = pipeline._selecionar_llm_tentativa(llm_fast, 3, False, [])
+        self.assertIs(sel1, llm_fast)
+        self.assertIs(sel2, kimi)
+        obter.assert_called_once_with(pipeline.NVIDIA_MODEL_PRECISO)
+        self.assertIsNot(sel3, kimi)            # a 3a volta ao Fast com thinking
+
+    def test_retry_preciso_desligado_por_padrao(self):
+        llm_fast = self._criar_chat_openai_fast()
+        with patch.dict("os.environ", {"RETRY_PRECISO": "0"}, clear=False), \
+             patch.object(pipeline, "obter_llm") as obter, redirect_stdout(io.StringIO()):
+            pipeline._selecionar_llm_tentativa(llm_fast, 2, False, [])
+        obter.assert_not_called()
+
     def test_escalonar_thinking_desligado_mantem_llm_fast(self):
         llm_fast = self._criar_chat_openai_fast()
         with patch.dict("os.environ", {"ESCALONAR_THINKING": "0"}, clear=False):

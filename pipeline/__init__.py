@@ -29,6 +29,8 @@ from .config import (
     TEMPERATURE,
     MAX_RETRIES,
     THINKING_LIMITE_S,
+    RETRY_PRECISO_LIMITE_S,
+    NVIDIA_MODEL_PRECISO,
     MAX_TOKENS_RESPOSTA,
     K_HEADERS,
     K_EXAMPLES,
@@ -226,6 +228,31 @@ def _tem_receita_forte(w_docs: list, min_score: float = HYBRID_RECIPE_MIN_SCORE)
     )
 
 
+def _retry_preciso_ativo() -> bool:
+    return os.environ.get("RETRY_PRECISO", "0").strip().lower() in ("1", "true", "yes", "sim")
+
+
+_LLM_PRECISO_RETRY = None
+
+
+def _llm_preciso_para_retry(llm_principal):
+    """Kimi para a 2a tentativa, quando o principal e o Fast da NVIDIA."""
+    global _LLM_PRECISO_RETRY
+    if type(llm_principal).__name__ != "ChatOpenAI" or not os.environ.get("NVIDIA_API_KEY"):
+        return None
+    if getattr(llm_principal, "model_name", "") == NVIDIA_MODEL_PRECISO:
+        return None
+    if _LLM_PRECISO_RETRY is None:
+        _LLM_PRECISO_RETRY = obter_llm(NVIDIA_MODEL_PRECISO)
+    return _LLM_PRECISO_RETRY
+
+
+def _limite_escalonado(llm) -> float:
+    if getattr(llm, "model_name", "") == NVIDIA_MODEL_PRECISO:
+        return RETRY_PRECISO_LIMITE_S
+    return THINKING_LIMITE_S
+
+
 def _selecionar_llm_tentativa(llm_principal, tentativa: int, explicativa: bool, w_docs: list):
     if (tentativa == 1
             and type(llm_principal).__name__ == "ChatGoogleGenerativeAI"
@@ -236,6 +263,11 @@ def _selecionar_llm_tentativa(llm_principal, tentativa: int, explicativa: bool, 
             print(f"  🔀 Roteamento híbrido: usando modelo local ({OLLAMA_MODEL}) na Tentativa 1 "
                   "(pergunta explicativa ou receita forte — poupando cota do Gemini)")
             return local, True
+    if tentativa == 2 and _retry_preciso_ativo():
+        preciso = _llm_preciso_para_retry(llm_principal)
+        if preciso is not None:
+            print(f"  🎯 Retry com o modelo preciso ({NVIDIA_MODEL_PRECISO}) na Tentativa 2")
+            return preciso, False
     if tentativa >= 2 and _escalonar_thinking_ativo():
         escalonado = _desabilitar_fast_thinking(llm_principal)
         if escalonado is not None:
@@ -834,7 +866,8 @@ def gerar_codigo(
                 # O relógio abaixo só confere quando chega um pedaço; com o
                 # thinking calado a conexão fica parada (rodada 8: 2h25 em 23
                 # perguntas). O timeout de rede cobre esse silêncio.
-                limite = ({"timeout": THINKING_LIMITE_S}
+                limite_s = _limite_escalonado(llm)
+                limite = ({"timeout": limite_s}
                           if thinking_escalonado and type(llm).__name__ == "ChatOpenAI" else {})
                 fluxo = llm.stream(payload, **limite)
                 gerado, proxima_checagem, cauda = 0, _JANELA_REPETICAO, ""
@@ -842,7 +875,7 @@ def gerar_codigo(
                     # Nem o relógio por pedaço nem o timeout de rede bastam: o
                     # servidor manda keep-alive sem conteúdo (rodada 8: 994 s
                     # numa tentativa "limitada" a 120 s). Prazo de parede.
-                    fluxo = _com_prazo(fluxo, t0_llm + THINKING_LIMITE_S)
+                    fluxo = _com_prazo(fluxo, t0_llm + limite_s)
                 for pedaco in fluxo:
                     if pedaco is _PRAZO_ESGOTADO:
                         tempo_esgotado = True
@@ -860,7 +893,7 @@ def gerar_codigo(
                         if _resposta_degenerada(cauda):
                             degenerada = True
                             break
-                    if thinking_escalonado and time.monotonic() - t0_llm > THINKING_LIMITE_S:
+                    if thinking_escalonado and time.monotonic() - t0_llm > limite_s:
                         tempo_esgotado = True
                         break
                 resposta = "".join(pedacos)
@@ -907,7 +940,7 @@ def gerar_codigo(
                   "— descartada, conta como falha.")
             degenerada, resposta = True, ""
         if tempo_esgotado:
-            print(f"  ⏱️  Tentativa {tentativa} com thinking passou de {THINKING_LIMITE_S:.0f}s "
+            print(f"  ⏱️  Tentativa {tentativa} escalonada passou de {_limite_escalonado(llm):.0f}s "
                   "— abandonada; fica a melhor tentativa anterior.")
             diagnosticos.append({"tentativa": tentativa, "valido": False,
                                  "tempo_esgotado": True,
