@@ -27,6 +27,31 @@ _DEF_TOPO_RE = re.compile(
 def _extrair_blocos_codigo(resposta: str) -> str:
     return "\n".join(b.strip() for b in _BLOCO_CODIGO_RE.findall(resposta) if b and b.strip())
 
+_FECHA_TOPO_RE = re.compile(r'^\};?\s*$')
+
+
+def cercar_codigo_solto(resposta: str) -> str:
+    """Poe cercas ```cpp em volta de um programa escrito sem elas.
+
+    O Fast as vezes devolve o programa cru (comeca em #include, sem ```), e a
+    resposta fica sem codigo para compilar, executar e mostrar formatado
+    (ineditas2: 3 de 30 respostas). O trecho vai da 1a linha #include ate a
+    ultima chave de fechamento na coluna 0 (precisa ter main ou uma funcao);
+    o texto antes e depois fica igual.
+    """
+    if not resposta or "```" in resposta:
+        return resposta
+    linhas = resposta.split("\n")
+    inicio = next((i for i, linha in enumerate(linhas) if _INCLUDE_LINHA_RE.match(linha)), None)
+    if inicio is None:
+        return resposta
+    fim = max((i for i in range(inicio, len(linhas)) if _FECHA_TOPO_RE.match(linhas[i])), default=None)
+    trecho = "\n".join(linhas[inicio:fim + 1]) if fim is not None else ""
+    if not (_MAIN_RE.search(trecho) or _DEF_TOPO_RE.search(trecho)):
+        return resposta
+    return "\n".join(linhas[:inicio] + ["```cpp"] + linhas[inicio:fim + 1] + ["```"] + linhas[fim + 1:])
+
+
 def _programa_completo(resposta: str) -> bool:
     blocos = [b for b in _BLOCO_CODIGO_RE.findall(resposta) if b and b.strip()]
     return len(blocos) == 1 and len(_MAIN_RE.findall(blocos[0])) == 1

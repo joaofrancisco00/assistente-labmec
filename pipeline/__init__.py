@@ -117,6 +117,7 @@ from .correction import (
 
 from .compilation import (
     _extrair_blocos_codigo,
+    cercar_codigo_solto,
     _montar_tu,
     _erro_denuncia_alucinacao,
     _neopz_prefix,
@@ -950,6 +951,7 @@ def gerar_codigo(
         if not _resposta_vazia(resposta):
             llm_cache.salvar(llm, prompt_txt, resposta)
 
+        resposta = cercar_codigo_solto(resposta)
         v = _verificar_resposta(resposta, **recursos, pergunta=pergunta, on_evento=on_evento)
         if _resposta_vazia(v["resposta"]):
             if not degenerada:
