@@ -607,7 +607,13 @@ class TestConjuntosSeparados(unittest.TestCase):
         import eval_integracoes as ev
         from casos_reserva import CASOS_RESERVA
         from casos_validacao import CASOS_VALIDACAO
-        conjuntos = {"integracoes": ev.CASOS, "validacao": CASOS_VALIDACAO, "reserva": CASOS_RESERVA}
+        from casos_ineditas_2 import CASOS_INEDITAS_2
+        from casos_uso_real import CASOS_USO_REAL
+        from casos_suposicoes import CASOS_SUPOSICOES
+        from casos_integracao_ineditas import CASOS_INTEGRACAO_INEDITAS
+        conjuntos = {"integracoes": ev.CASOS, "validacao": CASOS_VALIDACAO, "reserva": CASOS_RESERVA,
+                     "ineditas2": CASOS_INEDITAS_2, "uso_real": CASOS_USO_REAL,
+                     "suposicoes": CASOS_SUPOSICOES, "integracao_ineditas": CASOS_INTEGRACAO_INEDITAS}
         nomes, perguntas = [], []
         for casos in conjuntos.values():
             nomes += [c["nome"] for c in casos]

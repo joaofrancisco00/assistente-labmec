@@ -13,6 +13,7 @@ Uso:
     uv run evals/eval_integracoes.py --conjunto integracao_ineditas  # 10 inéditas de outras bibliotecas
     uv run evals/eval_integracoes.py --conjunto uso_real  # 10 do uso real no LabMeC
     uv run evals/eval_integracoes.py --conjunto suposicoes  # pedidos vagos de simulacao
+    uv run evals/eval_integracoes.py --conjunto ineditas2   # 30 ineditas da etapa C (casos_ineditas_2.py)
     uv run evals/eval_integracoes.py --receitas --executar
         # SEM LLM: passa as receitas de referência (reference_solutions/task_16..23)
         # pelas mesmas verificações — confere o ambiente (SDKs parceiros, NeoPZ com
@@ -503,7 +504,7 @@ def _argumentos():
                         help="só perguntas teóricas ou só de código")
     parser.add_argument("--receitas", action="store_true",
                         help="sem LLM: usa as receitas de referência como resposta")
-    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos", "reserva", "integracao_ineditas", "uso_real", "suposicoes"),
+    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos", "reserva", "integracao_ineditas", "uso_real", "suposicoes", "ineditas2"),
                         default="integracoes",
                         help="integracoes: as 33 perguntas usadas no ajuste; validacao: perguntas "
                              "novas que o assistente nunca viu (evals/casos_validacao.py)")
@@ -511,13 +512,15 @@ def _argumentos():
     from casos_integracao_ineditas import CASOS_INTEGRACAO_INEDITAS
     from casos_uso_real import CASOS_USO_REAL
     from casos_suposicoes import CASOS_SUPOSICOES
+    from casos_ineditas_2 import CASOS_INEDITAS_2
     from casos_reserva import CASOS_RESERVA
     from casos_validacao import CASOS_VALIDACAO
     casos = {"integracoes": CASOS, "validacao": CASOS_VALIDACAO,
              "todos": CASOS + CASOS_VALIDACAO, "reserva": CASOS_RESERVA,
              "integracao_ineditas": CASOS_INTEGRACAO_INEDITAS,
              "uso_real": CASOS_USO_REAL,
-             "suposicoes": CASOS_SUPOSICOES}[args.conjunto]
+             "suposicoes": CASOS_SUPOSICOES,
+             "ineditas2": CASOS_INEDITAS_2}[args.conjunto]
     if args.casos:
         pedidos = set(args.casos.split(","))
         desconhecidos = pedidos - {c["nome"] for c in casos}
