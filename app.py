@@ -28,6 +28,7 @@ from pipeline import (
     _registrar_interacao,
 )
 from pipeline.feedback import registrar_comentario, registrar_voto, texto_do_like
+from pipeline.exibicao import para_exibicao
 from pipeline.config import NVIDIA_MODEL_PRECISO
 from pipeline.agent import gerar_codigo_agente
 
@@ -186,6 +187,12 @@ def _registrar_comentario(rid, comentario):
 # ── Função de chat (generator: streaming na interface) ─────────────────────────
 
 def responder(mensagem, historico_ui, usar_agente=False, modelo=MODELO_RAPIDO):
+    # Só a exibição muda (ver pipeline/exibicao.py); o log guarda a resposta original
+    for parcial in _responder(mensagem, historico_ui, usar_agente, modelo):
+        yield para_exibicao(parcial)
+
+
+def _responder(mensagem, historico_ui, usar_agente=False, modelo=MODELO_RAPIDO):
     # histórico do Gradio (messages) -> pares (pergunta, resposta) do pipeline
     pares = []
     pergunta_anterior = None
