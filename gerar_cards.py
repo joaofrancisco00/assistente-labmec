@@ -135,6 +135,24 @@ def extrair_publicos(linhas: list, nome: str) -> list:
 
 
 _NOTAS_CARDS = {
+    "TPZGenGrid3D": [
+        "Structured 3D box mesh (`#include \"TPZGenGrid3D.h\"`): `TPZManVector<REAL,3> minX = {0.,0.,0.}, maxX = {1.,1.,1.}; TPZManVector<int,3> nel = {2,2,2}; TPZGenGrid3D gen(minX, maxX, nel, MMeshType::EHexahedral); TPZGeoMesh *gmesh = gen.BuildVolumetricElements(matId); gmesh = gen.BuildBoundaryElements(idZmin, idXmin, idYmin, idXmax, idYmax, idZmax);` (note the face order: zmin, xmin, ymin, xmax, ymax, zmax; it returns the same mesh). 2x2x2 hexahedra give 8 volume and 24 boundary elements. Other types: `MMeshType::ETetrahedral`, `EPrismatic`, `EPyramidal`.",
+    ],
+    "TPZRefPatternDataBase": [
+        "Global object `gRefDBase` (`#include \"TPZRefPatternDataBase.h\"`). Before dividing elements with refinement patterns, register the uniform pattern of each element type used: `gRefDBase.InitializeUniformRefPattern(EQuadrilateral);` (or `ETriangle`, `ECube`, `ETetraedro`, `EOned`...), or all at once with `gRefDBase.InitializeAllUniformRefPatterns();`. Then `TPZStack<TPZGeoEl*> sons; gel->Divide(sons);` splits a quadrilateral into 4 sons.",
+    ],
+    "TPZStack": [
+        "Growable vector (`#include \"pzstack.h\"`), derived from `TPZManVector`: `TPZStack<int> st; st.Push(1); st.push_back(2); st.Peek()` (last element, by reference), `st.Pop()` (removes and returns it), `st.NElements()`. Used for output lists such as `TPZStack<TPZGeoEl*> sons; gel->Divide(sons);`.",
+    ],
+    "TPZMaterial": [
+        "Base of every material (`#include \"TPZMaterial.h\"`). From a mesh: `TPZMaterial *mat = cmesh->FindMaterial(id);` then `mat->Id()`, `mat->Dimension()`, `mat->NStateVariables()`, `mat->Print(std::cout)`. Boundary conditions are also materials: `cmesh->FindMaterial(bcId)` returns the `TPZBndCondT` object.",
+    ],
+    "TPZIntPoints": [
+        "Integration rule of a computational element (`#include \"tpzintpoints.h\"`): `const TPZIntPoints &rule = cel->GetIntegrationRule(); TPZManVector<REAL,3> qsi(dim); REAL w; for (int ip = 0; ip < rule.NPoints(); ip++) { rule.Point(ip, qsi, w); ... }`. Points and weights are in the MASTER element (a quadrilateral's weights sum to 4, the area of [-1,1]^2): for a physical integral multiply `w` by the Jacobian determinant from `gel->Jacobian(qsi, jac, axes, detjac, jacinv)`.",
+    ],
+    "TPZMatrixSolver": [
+        "Base of `TPZStepSolver` (`#include \"TPZMatrixSolver.h\"`). After `an.SetSolver(step); an.Run();` the solver used by a `TPZLinearAnalysis` is `TPZMatrixSolver<STATE> &ms = an.MatrixSolver<STATE>();` and the assembled (and possibly factorized) matrix is `ms.Matrix()` (a `TPZAutoPointer<TPZMatrix<STATE>>`): `ms.Matrix()->Rows()` equals `cmesh->NEquations()`.",
+    ],
     "TPZInterpolationSpace": [
         "To change the polynomial order of ONE computational element after `AutoBuild()`: `TPZInterpolationSpace *isp = dynamic_cast<TPZInterpolationSpace *>(cel); isp->PRefine(newOrder);` then, after the loop, `cmesh->ExpandSolution();`. `SetPreferredOrder` only records the preferred order used when connects are created — it does NOT change an element that already exists. The element center for a selection test: `TPZManVector<REAL, 3> qsi(gel->Dimension()), xc(3); gel->CenterPoint(gel->NSides() - 1, qsi); gel->X(qsi, xc);`.",
     ],
@@ -157,6 +175,7 @@ _NOTAS_CARDS = {
     "TPZBndCondT": [
         "Never instantiate directly with `new TPZBndCondT` — always create via `TPZBndCondT<STATE> *bc = mat->CreateBC(mat, bcId, bcType, val1, val2);` and insert with `cmesh->InsertMaterialObject(bc);` (types: 0 = Dirichlet, 1 = Neumann, 2 = Robin/mixed).",
         "For position-dependent (non-constant) boundary conditions, call `bc->SetForcingFunctionBC(bcFunc, pOrder);` where `bcFunc` takes 3 arguments: `[](const TPZVec<REAL> &loc, TPZVec<STATE> &val, TPZFMatrix<STATE> &deriv) { val[0] = ...; }`. (`SetForcingFunction` with 2 args is for domain materials, NOT `TPZBndCondT`).",
+        "Boundary condition object (`#include \"TPZBndCondT.h\"`), created by the material: `TPZFMatrix<STATE> val1(1,1,0.); TPZManVector<STATE,1> val2(1,0.); TPZBndCondT<STATE> *bc = mat->CreateBC(mat, bcId, type, val1, val2); cmesh->InsertMaterialObject(bc);`. Read back: `bc->Id()`, `bc->Type()`, `bc->Val1()`, `bc->Val2()[0]`, `bc->Material()` (the volume material). Space-dependent values: `bc->SetForcingFunctionBC(f, pOrder)`.",
     ],
     "TPZHDivApproxCreator": [
         "Static condensation of a mixed problem: call `hdivCreator.SetShouldCondense(true);` (from `TPZApproxCreator`) BEFORE `CreateApproximationSpace()`; it groups and condenses the element-internal flux unknowns. Materials and boundary conditions go into the CREATOR before that call: `hdivCreator.InsertMaterialObject(mat); hdivCreator.InsertMaterialObject(bc);` — never into the multiphysics mesh afterwards. Typical setup: `TPZHDivApproxCreator hdivCreator(gmesh); hdivCreator.SetProbType(ProblemType::EDarcy); hdivCreator.SetDefaultOrder(pOrder); hdivCreator.SetShouldCondense(true); ... TPZMultiphysicsCompMesh *cmesh = hdivCreator.CreateApproximationSpace();`.",
