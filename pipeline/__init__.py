@@ -69,6 +69,8 @@ from .loader import (
     _carregar_bancos,
 )
 
+from .consultas import (INSTRUCAO_FERRAMENTAS, consulta_ativa, criar_ferramentas,
+                        gerar_com_consultas, max_chamadas)
 from .retrieval import (
     _boost_por_classe,
     _DIRS_LEGADO,
@@ -830,6 +832,7 @@ def gerar_codigo(
     contexto = _formatar_contexto(h_docs, e_docs, w_docs)
     classes_contexto_fixo = _classes_do_contexto(h_docs, e_docs, w_docs)
     extras_acumulados = []
+    consultas_feitas = 0
     llm_principal = llm
 
     for tentativa in range(1, MAX_RETRIES + 2):
@@ -874,6 +877,18 @@ def gerar_codigo(
         if resposta is not None:
             print("  💾 Resposta do LLM veio do cache")
             _emitir(on_evento, "token", resposta)
+        if (resposta is None and consulta_ativa() and type(llm).__name__ == "ChatOpenAI"
+                and not tempo_esgotado):
+            try:
+                resposta, feitas = gerar_com_consultas(
+                    llm, _payload_llm(llm, prompt_txt + INSTRUCAO_FERRAMENTAS.format(max=max_chamadas()), system_base),
+                    criar_ferramentas(recursos["class_methods_index"], recursos.get("inheritance_index") or {}, wiki_db),
+                    max_chamadas(), _limite_escalonado(llm))
+                consultas_feitas += len(feitas)
+                _emitir(on_evento, "token", resposta)
+            except Exception as e:
+                print(f"  ⚠️  Consulta por ferramentas falhou ({type(e).__name__}: {e}) — gerando sem ferramentas.")
+                resposta = None
         for _api_try in range(1, _MAX_RETRIES_API + 1):
             if resposta is not None:
                 break
@@ -1081,6 +1096,7 @@ def gerar_codigo(
               "rodou > compilou > nomes válidos > menos problemas).")
     melhor["tentativa_escolhida"] = melhor["tentativas"]
     melhor["tentativas"] = tentativa
+    melhor["consultas"] = consultas_feitas
 
     if (_escalonar_agente_ativo()
             and ctx is not None
