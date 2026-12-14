@@ -12,6 +12,7 @@ Notas de operação:
   - Sem autenticação — pensado para a rede interna do laboratório.
   - Cada interação vai para logs/interacoes.jsonl (mesmo log do CLI).
 """
+import os
 import queue
 import threading
 from pathlib import Path
@@ -40,6 +41,9 @@ _ctx = PipelineContext.load()
 MODELO_RAPIDO = "Fast (Nemotron, ~20-30 s)"
 MODELO_PRECISO = "Accurate (Kimi K3.1 Pro, 3-8 min)"
 _OPCAO_MODELO = modelo_preciso_disponivel()
+# O modo agente fica escondido por padrao: e experimental e confundia na demo.
+# MOSTRAR_AGENTE=1 traz a opcao de volta.
+_OPCAO_AGENTE = os.environ.get("MOSTRAR_AGENTE") == "1"
 _ctx_preciso = None
 _ERROS_INDISPONIVEL = ("503", "502", "504", "429", "degraded", "overloaded", "too many requests")
 
@@ -300,7 +304,7 @@ demo = gr.ChatInterface(
         ["What is the TPZGeoMesh class and what is it for?"],
     ],
     additional_inputs=[
-        gr.Checkbox(label="Use Autonomous Agent (the LLM searches and compiles the code on its own before answering; requires Gemini — with the local model the standard pipeline is used)", value=False),
+        gr.Checkbox(label="Use Autonomous Agent (the LLM searches and compiles the code on its own before answering; requires Gemini — with the local model the standard pipeline is used)", value=False, visible=_OPCAO_AGENTE),
         gr.Radio(
             [MODELO_RAPIDO, MODELO_PRECISO], value=MODELO_RAPIDO, label="Model",
             info="Accurate makes far fewer API mistakes but takes minutes per answer and always answers in English.",
