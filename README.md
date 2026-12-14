@@ -210,6 +210,23 @@ de receita fica em `reference_solutions/rascunho_*/`, e o `.md` dele fica em
 `fila_revisao/rascunhos/`. Nada é escrito na wiki: mover o rascunho para lá é
 trabalho manual de curadoria.
 
+#### Memória de respostas aprovadas
+
+Uma resposta aprovada também pode entrar direto no contexto de perguntas parecidas,
+sem virar receita:
+
+```bash
+uv run evals/fila_revisao.py memorizar <id>   # recompila e roda; só guarda se rodar
+uv run indexer_wiki.py                        # indexa memoria_aprovada/ junto com a wiki
+```
+
+A resposta vai para `memoria_aprovada/` (fora do git: são dados desta instalação).
+Na busca, a pergunta nova é comparada com a pergunta da resposta memorizada (não com
+o código), e só a mais parecida entra, se o reranker der nota ≥ `MEMORIA_MIN_SCORE`
+(padrão 3.0). `MEMORIA_RESPOSTAS=0` desliga. Medido com 13 respostas do conjunto de
+desenvolvimento e 15 perguntas reescritas (`--conjunto parafrase`): casos com todos os
+checks 13 → 14 de 15, checagens 123 → 131 de 132, tempo médio 149 → 63 s.
+
 ## Compilando as receitas (verificação)
 
 ```bash

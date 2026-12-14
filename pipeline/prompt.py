@@ -33,6 +33,9 @@ def _formatar_contexto(h_docs: list, e_docs: list, w_docs: list = None) -> str:
             titulo = doc.metadata.get("titulo", Path(doc.metadata.get("source", "")).stem)
             tipo   = doc.metadata.get("tipo", "")
             label  = f"[{titulo} | {tipo}]" if tipo else f"[{titulo}]"
+            if tipo == "doc_memoria":
+                label = ("[Approved answer to a similar question (compiled and ran; a person "
+                         "reviewed it). Reuse what applies, adapt the rest to this question]")
             partes.append(f"{label}\n{doc.page_content}")
         partes.append("=== END OF DOCUMENTATION ===")
 

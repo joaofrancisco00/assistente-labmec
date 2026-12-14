@@ -14,6 +14,7 @@ Uso:
     uv run evals/eval_integracoes.py --conjunto uso_real  # 10 do uso real no LabMeC
     uv run evals/eval_integracoes.py --conjunto suposicoes  # pedidos vagos de simulacao
     uv run evals/eval_integracoes.py --conjunto ineditas2   # 30 ineditas da etapa C (casos_ineditas_2.py)
+    uv run evals/eval_integracoes.py --conjunto parafrase   # 15 de desenvolvimento reescritas (memoria)
     uv run evals/eval_integracoes.py --receitas --executar
         # SEM LLM: passa as receitas de referência (reference_solutions/task_16..23)
         # pelas mesmas verificações — confere o ambiente (SDKs parceiros, NeoPZ com
@@ -504,7 +505,7 @@ def _argumentos():
                         help="só perguntas teóricas ou só de código")
     parser.add_argument("--receitas", action="store_true",
                         help="sem LLM: usa as receitas de referência como resposta")
-    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos", "reserva", "integracao_ineditas", "uso_real", "suposicoes", "ineditas2"),
+    parser.add_argument("--conjunto", choices=("integracoes", "validacao", "todos", "reserva", "integracao_ineditas", "uso_real", "suposicoes", "ineditas2", "parafrase"),
                         default="integracoes",
                         help="integracoes: as 33 perguntas usadas no ajuste; validacao: perguntas "
                              "novas que o assistente nunca viu (evals/casos_validacao.py)")
@@ -515,12 +516,14 @@ def _argumentos():
     from casos_ineditas_2 import CASOS_INEDITAS_2
     from casos_reserva import CASOS_RESERVA
     from casos_validacao import CASOS_VALIDACAO
+    from casos_parafrase import casos_parafrase
     casos = {"integracoes": CASOS, "validacao": CASOS_VALIDACAO,
              "todos": CASOS + CASOS_VALIDACAO, "reserva": CASOS_RESERVA,
              "integracao_ineditas": CASOS_INTEGRACAO_INEDITAS,
              "uso_real": CASOS_USO_REAL,
              "suposicoes": CASOS_SUPOSICOES,
-             "ineditas2": CASOS_INEDITAS_2}[args.conjunto]
+             "ineditas2": CASOS_INEDITAS_2,
+             "parafrase": casos_parafrase(CASOS)}[args.conjunto]
     if args.casos:
         pedidos = set(args.casos.split(","))
         desconhecidos = pedidos - {c["nome"] for c in casos}
@@ -610,6 +613,10 @@ def main():
             "tempo_s": round(time.time() - inicio, 1),
             "modelo": resultado.get("modelo", "desconhecido"),
             "resposta": resultado["resposta"],
+            "consulta_busca": resultado.get("consulta_busca"),
+            "consultas": resultado.get("consultas"),
+            "consultas_detalhe": resultado.get("consultas_detalhe", []),
+            "memoria_usada": resultado.get("memoria_usada", []),
             **({"erro": resultado["erro"]} if resultado.get("erro") else {}),
         })
         if not args.receitas:

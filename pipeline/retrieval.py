@@ -18,6 +18,7 @@ from .config import (
     RECEITA_CLASSE_RARA_MAX,
 )
 from .cpp_parser import find_tpz_classes_in_code
+from .memoria import TIPO_MEMORIA, buscar_memoria, memoria_ativa
 
 _reranker_cache = None
 RERANK_BATCH = 8
@@ -338,6 +339,8 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
         w_pool = wiki_db.max_marginal_relevance_search(
             pergunta, k=K_WIKI * EXAMPLE_POOL_MULT, fetch_k=K_WIKI * EXAMPLE_POOL_MULT * 2
         )
+        # Respostas aprovadas so entram pela busca propria (pergunta x pergunta)
+        w_pool = [d for d in w_pool if d.metadata.get("tipo") != TIPO_MEMORIA]
         receita_explicativa = []
         if explicativa or _pede_snippet_curto(pergunta):
             # Pergunta teórica ou trecho curto não leva receita inteira... a
@@ -355,7 +358,8 @@ def _recuperar_contexto(pergunta: str, headers_db, examples_db, wiki_db=None,
                                   min_w, "wiki") # Corte antes da reserva de conceitos
         w_docs = _reservar_vagas_conceitos(w_reranked, K_WIKI, K_WIKI_CONCEITOS)
         receita_classe = _receita_da_classe_rara(wiki_db, pergunta, find_tpz_classes_in_code(pergunta))
-        w_docs = _dedup_docs(cards_garantidos + receita_classe + receita_explicativa + w_docs)
+        memoria = buscar_memoria(wiki_db, pergunta) if memoria_ativa() else []
+        w_docs = _dedup_docs(cards_garantidos + memoria + receita_classe + receita_explicativa + w_docs)
 
         # Classes cujo card verbatim já entrou em w_docs não precisam duplicar
         # o chunk bruto do .h em h_docs (economiza ~3-8 KB por consulta).

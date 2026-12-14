@@ -16,6 +16,9 @@ banco_chroma*/
 # Log de interações (dataset local — cresce a cada conversa)
 logs/
 
+# Respostas aprovadas do uso real (pipeline/memoria.py): dados da instalação
+memoria_aprovada/
+
 # Build das soluções de referência (regenerável via CMake)
 reference_solutions/build/
 reference_solutions/build_develop/

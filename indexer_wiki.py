@@ -113,6 +113,12 @@ def _carregar_documentos() -> list:
     # foram removidos do índice do RAG porque poluíam o pool com texto acadêmico.
     print("  Deliverables raiz ignorados (apenas para leitura humana).")
 
+    # ── Respostas aprovadas na fila de revisao (pipeline/memoria.py) ─────────
+    from pipeline.memoria import carregar_documentos as _memoria
+    memoria = _memoria()
+    if memoria:
+        print(f"  Memoria: {len(memoria)} respostas aprovadas")
+    docs.extend(memoria)
     return docs
 
 

@@ -296,12 +296,24 @@ def _selecionar_llm_tentativa(llm_principal, tentativa: int, explicativa: bool, 
     return llm_principal, False
 
 
+def _com_rastro(resultado: dict, consultas: list, consulta: str, w_docs: list) -> dict:
+    """Anota no resultado o que ajudou a montar a resposta (vai para o log e os evals)."""
+    resultado["consultas"] = len(consultas)
+    resultado["consultas_detalhe"] = list(consultas)
+    resultado["consulta_busca"] = consulta
+    resultado["memoria_usada"] = [Path(d.metadata.get("source", "")).stem for d in w_docs
+                                  if d.metadata.get("tipo") == "doc_memoria"]
+    return resultado
+
+
 def _registrar_interacao(pergunta: str, resultado: dict, caminho: Path = LOG_INTERACOES_FILE):
     try:
         caminho.parent.mkdir(parents=True, exist_ok=True)
         registro = {
             "quando":                datetime.datetime.now().isoformat(timespec="seconds"),
             "pergunta":              pergunta,
+            "consulta_busca":        resultado.get("consulta_busca", pergunta),
+            "consultas_detalhe":     resultado.get("consultas_detalhe", []),
             "resposta":              resultado["resposta"],
             "valido":                resultado["valido"],
             "tentativas":            resultado["tentativas"],
@@ -832,7 +844,7 @@ def gerar_codigo(
     contexto = _formatar_contexto(h_docs, e_docs, w_docs)
     classes_contexto_fixo = _classes_do_contexto(h_docs, e_docs, w_docs)
     extras_acumulados = []
-    consultas_feitas = 0
+    consultas_feitas = []
     llm_principal = llm
 
     for tentativa in range(1, MAX_RETRIES + 2):
@@ -884,7 +896,7 @@ def gerar_codigo(
                     llm, _payload_llm(llm, prompt_txt + INSTRUCAO_FERRAMENTAS.format(max=max_chamadas()), system_base),
                     criar_ferramentas(recursos["class_methods_index"], recursos.get("inheritance_index") or {}, wiki_db),
                     max_chamadas(), _limite_escalonado(llm))
-                consultas_feitas += len(feitas)
+                consultas_feitas += [f"{n}({', '.join(str(v) for v in a.values())})" for n, a in feitas]
                 _emitir(on_evento, "token", resposta)
             except Exception as e:
                 print(f"  ⚠️  Consulta por ferramentas falhou ({type(e).__name__}: {e}) — gerando sem ferramentas.")
@@ -1023,7 +1035,8 @@ def gerar_codigo(
         })
 
         if v["valido"]:
-            return _anotar_suposicoes(pergunta, _resultado_de(v, True, fontes, tentativa, llm, diagnosticos))
+            return _anotar_suposicoes(pergunta, _com_rastro(
+                _resultado_de(v, True, fontes, tentativa, llm, diagnosticos), consultas_feitas, consulta, w_docs))
 
         pontos = _pontuar_tentativa(v)
         if melhor is None or pontos > nota_melhor:
@@ -1096,7 +1109,7 @@ def gerar_codigo(
               "rodou > compilou > nomes válidos > menos problemas).")
     melhor["tentativa_escolhida"] = melhor["tentativas"]
     melhor["tentativas"] = tentativa
-    melhor["consultas"] = consultas_feitas
+    _com_rastro(melhor, consultas_feitas, consulta, w_docs)
 
     if (_escalonar_agente_ativo()
             and ctx is not None

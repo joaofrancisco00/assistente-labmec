@@ -17,6 +17,12 @@ Uso:
     uv run evals/fila_revisao.py decidir <id> aprovar|rejeitar [--nota "..."]
     uv run evals/fila_revisao.py decidir --arquivo decisoes.json   (exportado pela pagina)
     uv run evals/fila_revisao.py promover <id> [--sem-executar]
+    uv run evals/fila_revisao.py memorizar <id>   (depois: uv run indexer_wiki.py)
+
+memorizar: a resposta aprovada (tipo receita) e compilada e rodada de novo;
+so se rodar ela vai para memoria_aprovada/ e, depois de reindexar a wiki,
+entra no contexto quando alguem fizer uma pergunta parecida
+(pipeline/memoria.py).
 """
 import argparse
 import hashlib
@@ -129,6 +135,7 @@ def montar_fila(interacoes: list, feedback: list, decisoes: dict = None) -> list
             "tipo": tipo,
             "quando": voto["quando"],
             "pergunta": anonimizar(pergunta),
+            "consulta_busca": anonimizar((it or {}).get("consulta_busca") or pergunta),
             "resposta": anonimizar(resposta),
             "compilacao": (it or {}).get("compilacao", "desconhecida"),
             "execucao": (it or {}).get("execucao", "desconhecida"),
@@ -291,6 +298,32 @@ def promover(item: dict, saida: Path, executar: bool = True) -> dict:
     return resultado
 
 
+def memorizar(item: dict, pasta: Path = None, verificar=None) -> dict:
+    """Guarda uma resposta aprovada na memoria, se ela ainda compila e roda."""
+    if item.get("status") != "aprovado":
+        raise ValueError(f"item {item['id']} is '{item.get('status')}', not approved")
+    if item.get("tipo") != "receita":
+        raise ValueError(f"item {item['id']} is a {item.get('tipo')} candidate; only answers with a program are memorized")
+    sys.path.insert(0, str(RAIZ))
+    if verificar is None:
+        from pipeline.compilation import _compilar_codigo
+        from pipeline.execucao import _executar_codigo
+
+        def verificar(resposta):
+            comp = _compilar_codigo(resposta)
+            if comp["status"] != "ok":
+                return comp["status"], comp.get("erros", [])[:3]
+            exe = _executar_codigo(resposta)
+            return exe["status"], []
+    status, erros = verificar(item["resposta"])
+    if status != "ok":
+        return {"memorizado": False, "status": status, "erros": erros}
+    from pipeline.memoria import salvar_memoria
+    arq = salvar_memoria(item["id"], item["pergunta"], item["resposta"],
+                         item.get("consulta_busca"), pasta)
+    return {"memorizado": True, "arquivo": str(arq)}
+
+
 # ── CLI ─────────────────────────────────────────────────────────────────────
 
 def main(argv=None) -> int:
@@ -308,6 +341,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("promover")
     p.add_argument("id")
     p.add_argument("--sem-executar", action="store_true")
+    mem = sub.add_parser("memorizar")
+    mem.add_argument("id")
     args = ap.parse_args(argv)
 
     if args.cmd == "montar":
@@ -344,7 +379,10 @@ def main(argv=None) -> int:
         return 1
     item.update(ler_decisoes(args.saida).get(item["id"], {}))
     try:
-        resultado = promover(item, args.saida, executar=not args.sem_executar)
+        if args.cmd == "memorizar":
+            resultado = memorizar(item)
+        else:
+            resultado = promover(item, args.saida, executar=not args.sem_executar)
     except ValueError as e:
         print(f"nao promovido: {e}")
         return 1
